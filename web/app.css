@@ -945,3 +945,9 @@ body[data-look="casa"] nav.tabs { z-index: 6; }
 .fc-switch { margin: 10px 0; border-radius: 14px; }
 #fc-content .fc-set { margin-top: 0; }
 #fc-gen-set .row-check { border-radius: 14px; margin: -2px 0 10px; }
+
+/* Export pentru diagnostic: bara (pregătirea pe Pi = bară care curge; descărcarea = cât din cât) */
+.ex-prog { margin-top: 12px; }
+.ex-prog .up-bar i { transition: width .25s linear; }
+.ex-prog.wait .up-bar i { width: 35% !important; animation: ex-wait 1.3s ease-in-out infinite; }
+@keyframes ex-wait { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }

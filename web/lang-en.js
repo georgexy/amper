@@ -77,6 +77,11 @@ const EN = {
   "Citit din BMS": "Read from the BMS",
   "Pornește testul": "Start the test",
   "Oprește testul": "Stop the test",
+  // ---------- Export: bara de descărcare (1.0.0-beta.30)
+  "Pi-ul pregătește fișierul…": "The Pi is preparing the file…",
+  "Pi-ul pregătește fișierul… {0} s": "The Pi is preparing the file… {0} s",
+  "Descărcat {0} MB din {1} MB": "Downloaded {0} MB of {1} MB",
+  "Descărcat {0} MB": "Downloaded {0} MB",
   // ---------- Setări și rapoarte, prognoza pornită/oprită (1.0.0-beta.28)
   "Calculat de Pi la {0}; se reface singur în fiecare oră.": "Calculated by the Pi on {0}; it refreshes itself every hour.",
   "Setări și rapoarte": "Settings and reports",

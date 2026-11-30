@@ -2,6 +2,10 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.0.0-beta.30 — în pregătire
+- Export pentru diagnostic: bară de progres. Cât Pi-ul pregătește fișierul, bara curge și arată secundele; la
+  descărcare arată cât din cât („Descărcat 1,3 MB din 2,2 MB”) și procentul.
+
 ## 1.0.0-beta.29 — 2026-11-25
 - Istoric: aplicația aduce graficele în fundal de la pornire (toate intervalele) și le ține la zi cât e deschisă, așa
   că ecranul Istoric le arată imediat, fără să mai aștepte Pi-ul.

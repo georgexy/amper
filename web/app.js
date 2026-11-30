@@ -1989,20 +1989,50 @@ $("#ex-go").onclick = async () => {
   const [a, b] = exRange(), go = $("#ex-go"), msg = $("#ex-msg");
   if ((b - a) > 14 * 86400 + 3600) { msg.textContent = t("Cel mult 14 zile odată."); return; }
   go.disabled = true;
-  msg.textContent = t("Pregătesc fișierul… (poate dura până la un minut)");
+  msg.textContent = "";
+  // bara: întâi Pi-ul pregătește arhiva (bară care curge, cu secundele), apoi descărcarea: cât din cât
+  const box = $("#ex-prog"), fill = $("#ex-bar-fill"), pm = $("#ex-prog-msg"), pp = $("#ex-prog-pct");
+  const mb = (n) => num(n / 1048576, 1);
+  const t0 = Date.now();
+  box.hidden = false; box.classList.add("wait"); fill.style.width = "0";
+  pp.textContent = ""; pm.textContent = t("Pi-ul pregătește fișierul…");
+  const tick = setInterval(() => { pm.textContent = tf("Pi-ul pregătește fișierul… {0} s", Math.round((Date.now() - t0) / 1000)); }, 1000);
   try {
     const r = await fetch(`/api/export?start=${a}&end=${b}`, { credentials: "same-origin" });
-    if (r.status === 401) { showLogin(); return; }
+    clearInterval(tick);
+    if (r.status === 401) { box.hidden = true; showLogin(); return; }
     if (!r.ok) { let j = {}; try { j = await r.json(); } catch {} throw new Error(j.error || `eroare ${r.status}`); }
     const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "amper-diagnostic.zip";
-    const blob = await r.blob();
+    const total = Number(r.headers.get("Content-Length")) || 0;
+    const parts = [];
+    let got = 0;
+    const show = () => {
+      if (total) {
+        box.classList.remove("wait");
+        fill.style.width = `${Math.min(100, (got / total) * 100).toFixed(1)}%`;
+        pp.textContent = `${Math.floor((got / total) * 100)} %`;
+        pm.textContent = tf("Descărcat {0} MB din {1} MB", mb(got), mb(total));
+      } else pm.textContent = tf("Descărcat {0} MB", mb(got));     // fără mărime cunoscută: doar cât a venit
+    };
+    show();
+    if (r.body && r.body.getReader) {
+      const rd = r.body.getReader();
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        parts.push(value); got += value.length; show();
+      }
+    } else { const buf = await r.arrayBuffer(); parts.push(new Uint8Array(buf)); got = buf.byteLength; show(); }
+    if (total) { got = total; show(); }
+    const blob = new Blob(parts, { type: "application/zip" });
     const url = URL.createObjectURL(blob), link = document.createElement("a");
     link.href = url; link.download = name; document.body.appendChild(link); link.click();
     setTimeout(() => { URL.revokeObjectURL(url); link.parentNode?.removeChild(link); }, 60000);
-    msg.textContent = tf("Gata: {0} ({1} MB).", name, (blob.size / 1048576).toFixed(1));
+    msg.textContent = tf("Gata: {0} ({1} MB).", name, mb(blob.size));
   } catch (e) {
+    box.hidden = true;
     msg.textContent = tf("Exportul nu a mers: {0}", e.message);
-  } finally { go.disabled = false; }
+  } finally { clearInterval(tick); box.classList.remove("wait"); go.disabled = false; }
 };
 
 /* Setări → Conectare → Copia de siguranță: legarea la un serviciu de cloud / NAS din aplicație (amper-update, backup_link.py) */

@@ -653,6 +653,9 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   (`redact`): valorile cheilor care conțin pass/token/secret/topic/key/… din config, gazda din `public_url`, `*.ts.net`,
   e-mailuri, numele rețelelor WiFi (profilurile nmcli + SSID-ul curent). MAC-urile BMS rămân (cerut).
   UI: Setări → Despre → `#set-export` (`ex`, `exRender`, descărcare prin fetch → blob → `<a download>`).
+  Bara (1.0.0-beta.30, cerută 2026-11-30): `#ex-prog` (stilul `.up-bar` de la actualizări): `.wait` = bară care
+  curge + secundele cât Pi-ul face arhiva; apoi `r.body.getReader()` cu `Content-Length` → „Descărcat X MB din Y MB”
+  și procentul (fără Content-Length: doar MB descărcați).
   Utilizatorul a respins încărcarea automată în GitHub/Drive: doar descărcare pe telefon.
 - `amper/backup_link.py` (în amper-update, root; `up.backup`, API `/backup`, `/backup/link|form|code|now|unlink`;
   web `/api/backup`, POST `/api/backup/{action}`, link/form/unlink cer `app_password`). `PROVIDERS` (cerut 2026-11-17,
