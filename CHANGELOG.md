@@ -5,6 +5,9 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 ## 1.0.0-beta.30 — în pregătire
 - Export pentru diagnostic: bară de progres. Cât Pi-ul pregătește fișierul, bara curge și arată secundele; la
   descărcare arată cât din cât („Descărcat 1,3 MB din 2,2 MB”) și procentul.
+- Frecvența rețelei (sau a generatorului), pe toate temele: Cadrane (rândul invertorului), Flux (sub Rețea),
+  Carduri (sub tensiunea rețelei), Casă 3D (eticheta și fișa Rețelei). Apare doar când e tensiune la intrare.
+  Citită din invertor: Growatt registrul 21; Voltronic/Easun din QPIGS; Deye registrul 79 (de confirmat).
 
 ## 1.0.0-beta.29 — 2026-11-25
 - Istoric: aplicația aduce graficele în fundal de la pornire (toate intervalele) și le ține la zi cât e deschisă, așa

@@ -48,6 +48,7 @@ def decode(regs: dict[int, int], r: InverterReading, battery_sign: int = -1, gri
     pv1, pv2 = g(186), g(187)
     r.pv_power = None if pv1 is None and pv2 is None else (pv1 or 0) + (pv2 or 0)
     r.ac_in_voltage = sc(150, 0.1)
+    r.ac_in_freq = sc(79, 0.01)                 # frecvența rețelei — DE CONFIRMAT pe un Deye real
     grid = sc(169, 1, signed=True)
     r.ac_in_power = None if grid is None else max(0.0, grid * grid_sign)        # doar ce vine din rețea
     r.output_voltage = sc(154, 0.1)

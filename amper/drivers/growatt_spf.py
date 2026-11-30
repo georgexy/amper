@@ -116,6 +116,7 @@ def decode(regs: dict[int, int], r: InverterReading, battery_sign: int = -1) -> 
     r.battery_voltage = sc(g(17), 0.01)
     r.battery_soc = g(18)
     r.ac_in_voltage = sc(g(20), 0.1)
+    r.ac_in_freq = sc(g(21), 0.01)              # V0.17: input 21 „Line Freq”, AC input frequency, 0,01 Hz
     r.output_voltage = sc(g(22), 0.1)
     r.output_freq = sc(g(23), 0.01)
     r.inverter_temp = sc(g(25), 0.1)

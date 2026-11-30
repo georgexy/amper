@@ -656,6 +656,10 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   Bara (1.0.0-beta.30, cerută 2026-11-30): `#ex-prog` (stilul `.up-bar` de la actualizări): `.wait` = bară care
   curge + secundele cât Pi-ul face arhiva; apoi `r.body.getReader()` cu `Content-Length` → „Descărcat X MB din Y MB”
   și procentul (fără Content-Length: doar MB descărcați).
+- Frecvența rețelei (1.0.0-beta.30, cerută 2026-11-30, „pe toate temele”): `InverterReading.ac_in_freq` — Growatt
+  input 21 „Line Freq” ×0,01 Hz (verificat în V0.17), Voltronic QPIGS câmpul 1, Deye holding 79 ×0,01 (NEVERIFICAT),
+  SRNE nimic; simulatorul dă 231 V / ~50 Hz la intrare. app.js `gridHz(ir)` (gol fără tensiune > 50 V): `invLine`
+  (Cadrane), nodul Rețea (Flux), `v-grid` + `small.hz` (Carduri), `cl-grid` și fișa Rețea (Casă 3D).
   Utilizatorul a respins încărcarea automată în GitHub/Drive: doar descărcare pe telefon.
 - `amper/backup_link.py` (în amper-update, root; `up.backup`, API `/backup`, `/backup/link|form|code|now|unlink`;
   web `/api/backup`, POST `/api/backup/{action}`, link/form/unlink cer `app_password`). `PROVIDERS` (cerut 2026-11-17,

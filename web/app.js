@@ -266,7 +266,7 @@ function combineInverters(list) {
     ...rs[0],
     pv_power: sum("pv_power"), load_power: sum("load_power"), ac_in_power: sum("ac_in_power"), battery_power: sum("battery_power"),
     load_percent: avg("load_percent"), battery_voltage: avg("battery_voltage"), output_voltage: first("output_voltage"),
-    ac_in_voltage: first("ac_in_voltage"), inverter_temp: max("inverter_temp"), dcdc_temp: max("dcdc_temp"),
+    ac_in_voltage: first("ac_in_voltage"), ac_in_freq: first("ac_in_freq"), inverter_temp: max("inverter_temp"), dcdc_temp: max("dcdc_temp"),
     status: statuses.length === 1 ? statuses[0] : live.map((d) => `${invLabel(d)}: ${d.reading.status || "–"}`).join(" · "),
     fault_code: faulty.length ? faulty[0].reading.fault_code : 0,
     fault_text: faulty.map((d) => `${invLabel(d)}: ${d.reading.fault_text || "defect " + d.reading.fault_code}`).join("; ") || null,
@@ -434,10 +434,13 @@ const cadrane = {
   },
 };
 
+// frecvența rețelei / generatorului (cerută 2026-11-30, pe toate temele); goală când nu e tensiune la intrare
+const gridHz = (ir) => (ir?.ac_in_voltage > 50 && ir?.ac_in_freq > 1 ? `${num(ir.ac_in_freq, 1)} Hz` : "");
 function invLine({ inv, ir }) {
   if (!inv) return "";
   if (!ir) return `${esc(inv.name)}: fără date ${inv.error ? "(" + esc(inv.error) + ")" : ""}`;
   return `${esc(inv.name)}: ${esc(ir.status || "–")}, ${num(ir.battery_voltage, 1)} V, ${num(ir.inverter_temp, 0)} °C` +
+    (gridHz(ir) ? `, rețea ${num(ir.ac_in_voltage, 0)} V · ${gridHz(ir)}` : "") +
     (ir.fault_code ? `, DEFECT ${ir.fault_code}: ${esc(ir.fault_text || "")}` : "") +
     (ir.warnings?.length ? `, avertisment: ${esc(ir.warnings.join("; "))}` : "");
 }
@@ -529,7 +532,7 @@ const flux = {
     put(root, "load", watts(ir?.load_power));
     const gridOn = ir?.ac_in_voltage > 50;
     root.querySelector('[data-k-cls="grid"]').classList.toggle("dim", !gridOn);
-    put(root, "grid", ir?.ac_in_voltage == null ? "Rețea" : `Rețea<br>${num(ir.ac_in_voltage, 0)} V`);
+    put(root, "grid", ir?.ac_in_voltage == null ? "Rețea" : `Rețea<br>${num(ir.ac_in_voltage, 0)} V${gridHz(ir) ? ` · ${gridHz(ir)}` : ""}`);
     put(root, "inv", ir ? `Invertor · ${num(ir.inverter_temp, 0)} °C<b>${esc(ir.status || "–")}</b>`
       : h.inv ? `${esc(h.inv.name)}: fără date` : "");
     modeClass(root.querySelector(".f-batt"), h, "f-batt");
@@ -600,7 +603,7 @@ const carduri = {
     }
     root.querySelector('[data-it="bat"]').style.setProperty("--ic", h.mode === "discharging" ? "var(--cell)" : "var(--charge)");
     put(root, "l-bat", bp > 20 ? "Baterie, intră" : bp < -20 ? "Baterie, iese" : "Baterie");
-    put(root, "v-grid", kv(ir?.ac_in_voltage, "V"));
+    put(root, "v-grid", kv(ir?.ac_in_voltage, "V") + (gridHz(ir) ? `<small class="hz">${gridHz(ir)}</small>` : ""));
     put(root, "s-pv", h.today.pv_kwh == null ? "" : `produs azi <b>${num(h.today.pv_kwh, 1)} kWh</b>`);
     put(root, "s-load", h.today.load_kwh == null ? "" : `consumat azi <b>${num(h.today.load_kwh, 1)} kWh</b>`);
     root.querySelector('[data-bar="grid"]').style.width = ir?.ac_in_voltage > 50 ? "100%" : "0";
@@ -642,7 +645,8 @@ function casaInfo(kind, h) {
       ${casaCell(ir?.warnings?.length ? esc(ir.warnings[0]) : "niciunul", "avertismente")}</div>`, go: ["inverter", "Invertorul"] };
   return { t: "Rețea", s: ir?.ac_in_power > 20 ? "se folosește acum" : "nefolosită acum", big: watts(ir?.ac_in_power ?? 0),
     body: `<div class="cs-grid">${casaCell(today.ac_in_kwh == null ? "–" : `${num(today.ac_in_kwh, 1)} kWh`, "din rețea azi", CASA_COL.grid)}
-      ${casaCell(ir?.ac_in_voltage > 50 ? `${num(ir.ac_in_voltage, 0)} V` : "fără tensiune", "tensiune rețea")}</div>`, go: null };
+      ${casaCell(ir?.ac_in_voltage > 50 ? `${num(ir.ac_in_voltage, 0)} V` : "fără tensiune", "tensiune rețea")}
+      ${casaCell(gridHz(ir) || "–", "frecvență rețea")}</div>`, go: null };
 }
 function casaSheet() {
   const el = $("#cs-sheet");
@@ -759,7 +763,7 @@ casa.update = (root, h) => {
   const ir = h.ir, bp = h.bp, pv = ir?.pv_power ?? 0, ld = ir?.load_power ?? 0, ac = ir?.ac_in_power ?? 0;
   put(root, "ct-pv", watts(ir?.pv_power, false)); put(root, "cl-pv", "Panouri");
   put(root, "ct-load", watts(ir?.load_power, false)); put(root, "cl-load", "Consum casă");
-  put(root, "ct-grid", watts(ir ? ac : null, false)); put(root, "cl-grid", "Rețea");
+  put(root, "ct-grid", watts(ir ? ac : null, false)); put(root, "cl-grid", gridHz(ir) ? `Rețea · ${gridHz(ir)}` : "Rețea");
   put(root, "ct-inv", !ir ? "–" : ir.fault_code ? `Defect ${ir.fault_code}` : "Funcționează"); put(root, "cl-inv", "Invertor");
   put(root, "ct-bat", `${h.b.soc == null ? "–" : num(h.b.soc, 0) + " %"}${bp == null ? "" : ` · ${bp > 0 ? "+" : ""}${watts(bp, false)}`}`);
   put(root, "cl-bat", h.mode === "charging" ? "Baterie, se încarcă" : h.mode === "discharging" ? "Baterie, se descarcă" : "Baterie");

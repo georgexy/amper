@@ -145,7 +145,8 @@ class SimWorld:
             pv_voltage=pv_v, pv_current=round(self.pv / pv_v, 2) if pv_v else 0.0,
             load_power=round(self.load, 0), load_percent=round(self.load / 50, 1),
             battery_voltage=round(bv, 2), battery_power=round(self.bat_power, 0), battery_soc=round(soc),
-            ac_in_power=0.0, output_voltage=230.0, output_freq=50.0, inverter_temp=round(32 + self.load / 300, 1),
+            ac_in_power=0.0, ac_in_voltage=round(231 + self.rnd.uniform(-2, 2), 1),
+            ac_in_freq=round(50 + self.rnd.uniform(-0.05, 0.05), 2), output_voltage=230.0, output_freq=50.0, inverter_temp=round(32 + self.load / 300, 1),
             dcdc_temp=30.0, fault_code=0, warning_code=0)
 
 

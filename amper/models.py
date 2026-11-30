@@ -92,6 +92,7 @@ class InverterReading:
     battery_soc: Optional[float] = None      # % (raportat de invertor)
     ac_in_power: Optional[float] = None      # W (rețea/generator)
     ac_in_voltage: Optional[float] = None
+    ac_in_freq: Optional[float] = None       # Hz, frecvența rețelei / generatorului (intrarea AC)
     output_voltage: Optional[float] = None
     output_freq: Optional[float] = None
     inverter_temp: Optional[float] = None

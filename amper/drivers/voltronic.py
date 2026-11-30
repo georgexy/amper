@@ -70,6 +70,7 @@ def decode_qpigs(text: str, r: InverterReading) -> None:
         except (IndexError, ValueError):
             return None
     r.ac_in_voltage, r.output_voltage, r.output_freq = num(0), num(2), num(3)
+    r.ac_in_freq = num(1)                       # QPIGS: câmpul 1 = frecvența rețelei
     r.load_power, r.load_percent = num(5), num(6)
     r.battery_voltage, r.battery_soc, r.inverter_temp = num(8), num(10), num(11)
     chg, dis = num(9) or 0, num(15) or 0

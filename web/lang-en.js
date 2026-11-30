@@ -78,6 +78,8 @@ const EN = {
   "Pornește testul": "Start the test",
   "Oprește testul": "Stop the test",
   // ---------- Export: bara de descărcare (1.0.0-beta.30)
+  "frecvență rețea": "grid frequency",
+  "rețea # V": "grid # V",
   "Pi-ul pregătește fișierul…": "The Pi is preparing the file…",
   "Pi-ul pregătește fișierul… {0} s": "The Pi is preparing the file… {0} s",
   "Descărcat {0} MB din {1} MB": "Downloaded {0} MB of {1} MB",
