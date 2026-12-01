@@ -39,7 +39,6 @@ GEO = "https://geocoding-api.open-meteo.com/v1/search"
 META = "forecast"                   # setările: localitatea, pragul, notificarea (JSON în tabela meta)
 CACHE = "forecast_weather"          # ultima prognoză descărcată
 NOTIFIED = "forecast_notified"      # ultima avertizare (JSON: când, pentru ce oră, câți kWh lipseau)
-LOG = "forecast_log"                # prognoza pentru fiecare zi, făcută cu o zi înainte: {zi: kWh}
 REFRESH_S = 2 * 3600                # vremea se cere din nou după 2 ore
 STALE_S = 24 * 3600                 # peste atât, prognoza veche nu mai e folosită
 PAST_DAYS = 14
@@ -451,67 +450,6 @@ def advice(sm: dict, min_soc: float, now: float, pts: list[dict], generator: boo
     return dict(level="none", text="Nu sunt date despre baterie.", at=None)
 
 
-# ---------------- cât de bine a nimerit ----------------
-def _log(db) -> dict:
-    try:
-        v = json.loads(db.get_meta(LOG) or "{}")
-    except ValueError:
-        v = {}
-    return v if isinstance(v, dict) else {}
-
-
-def _record_ahead(db, pvh: dict[int, float], now: float) -> None:
-    """Prognoza pentru mâine (kWh), păstrată cu o zi înainte: se suprascrie până la miezul nopții."""
-    day = _day_key(now + 86400)
-    vals = [v for h, v in pvh.items() if _day_key(h) == day]
-    if len(vals) < 23:
-        return
-    log_ = _log(db)
-    log_[day] = round(sum(vals) / 1000, 1)
-    db.set_meta(LOG, json.dumps(dict(sorted(log_.items())[-40:])))
-
-
-def _real_days(db, day_from: str, day_to: str, hist: dict[int, dict]) -> dict[str, float]:
-    """Producția reală pe zile (kWh): din energia zilnică a invertoarelor, altfel din mediile pe ore."""
-    out: dict[str, float] = {}
-    try:
-        with db.lock:
-            for day, kwh in db.conn.execute("SELECT day, SUM(pv_kwh) FROM energy_daily WHERE day BETWEEN ? AND ? "
-                                            "GROUP BY day", (day_from, day_to)).fetchall():
-                if kwh is not None:
-                    out[day] = kwh
-    except Exception:
-        pass
-    by: dict[str, list] = {}
-    for h, o in hist.items():
-        if o.get("pv") is not None:
-            by.setdefault(_day_key(h), []).append(o["pv"])
-    for day, v in by.items():
-        if day_from <= day <= day_to and day not in out and len(v) >= 20:
-            out[day] = sum(v) / 1000
-    return out
-
-
-def accuracy(db, hist: dict[int, dict], pvh: dict[int, float], now: float, days: int = 7) -> list[dict]:
-    """Zilele trecute: ce prognozase Pi-ul cu o zi înainte (`ahead`, dacă a fost pornit atunci), ce dă modelul de
-    acum pe vremea care a fost (`model`) și ce s-a produs (`real`), kWh."""
-    today = _day_key(now)
-    want = [_day_key(now - i * 86400) for i in range(days, 0, -1)]
-    real = _real_days(db, want[0], want[-1], hist)
-    model: dict[str, list] = {}
-    for h, v in pvh.items():
-        model.setdefault(_day_key(h), []).append(v)
-    log_ = _log(db)
-    out = []
-    for d in want:
-        if d >= today or d not in real:
-            continue
-        m = model.get(d) or []
-        out.append(dict(day=d, real=round(real[d], 1), ahead=log_.get(d),
-                        model=round(sum(m) / 1000, 1) if len(m) >= 23 else None))
-    return out
-
-
 # ---------------- tot ----------------
 def build(db, bank: dict, fetch=_fetch, now: float | None = None) -> dict:
     now = now or time.time()
@@ -533,14 +471,11 @@ def build(db, bank: dict, fetch=_fetch, now: float | None = None) -> dict:
     cal = calibrate(hist, rad, s["lat"], s["lon"])
     pvh = pv_hours(cal, rad, s["lat"], s["lon"])
     prof = load_profile(hist)
-    if pvh and not w.get("stale"):
-        _record_ahead(db, pvh, now)
     out.update(calibration=dict(hours=cal["hours"], k=round(cal["k"], 2) if cal["k"] else None,
                                 pv_max=round(cal["pv_max"]), approx=cal["approx"], mode=cal["mode"],
                                 tilt=cal["tilt"], az=cal["az"],
                                 day_max=round(cal["day_max"], 1) if cal["day_max"] else None),
-               profile_days=prof["days"], weather_at=w.get("at"), weather_stale=w.get("stale"),
-               accuracy=accuracy(db, hist, pvh, now) if pvh else [])
+               profile_days=prof["days"], weather_at=w.get("at"), weather_stale=w.get("stale"))
     if not bank or bank.get("capacity_kwh") is None or bank.get("kwh") is None:
         out["missing"] = "battery"
         return out
@@ -573,8 +508,7 @@ def _last_warning(db) -> dict | None:
 
 
 def check(db, notifier, bank: dict, fetch=_fetch, now: float | None = None) -> dict | None:
-    """Din maintenance_loop (la oră): vremea ținută la zi (graficele și casa 3D o citesc din cache), prognoza pentru
-    mâine păstrată (cât de bine a nimerit) și, cu alertele de generator pornite, avertizarea: dacă bateria ar coborî
+    """Din maintenance_loop (la oră): vremea ținută la zi (graficele și casa 3D o citesc din cache) și, cu alertele de generator pornite, avertizarea: dacă bateria ar coborî
     sub prag în următoarele 24 de ore, cât mai devreme (nu în orele de liniște). Pentru aceeași situație din nou doar
     dacă s-a agravat (pragul atins cu cel puțin o oră mai devreme sau lipsesc mult mai mulți kWh), după cel puțin
     `REPEAT_S`. Nu mai e legată de ziua calendaristică (2026-11-29: consumată la 03:19, deci avertizarea pentru

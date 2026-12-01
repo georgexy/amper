@@ -713,6 +713,9 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   („Cât de bine a nimerit”), `#fc-q-from/#fc-q-to` (ore de liniște, „fără”), nota cu orientarea, plafonul și baza SOC.
   Teste: `tests/test_forecast_model.py` (dimineți senine tăiate + zile noroase ca datele reale, plafon, precizie,
   avertizări, SOC Amper). NEVERIFICAT pe date reale: orientarea învățată, pragul pentru orele tăiate.
+- RESPINS de utilizator (2026-12-01, „nu am cerut să apară asemenea informații”, 1.0.0-beta.31): tabelul „Cât de bine
+  a nimerit” (`accuracy`, `forecast_log`, `fcAccuracy`) și notele cu orientarea / plafonul / baza SOC — scoase.
+  Nota „Estimare: …” de dinainte rămâne. Nu le pune la loc și nu adăuga texte explicative în ecrane nesolicitate.
   Utilizatorul a respins încărcarea automată în GitHub/Drive: doar descărcare pe telefon.
 - `amper/backup_link.py` (în amper-update, root; `up.backup`, API `/backup`, `/backup/link|form|code|now|unlink`;
   web `/api/backup`, POST `/api/backup/{action}`, link/form/unlink cer `app_password`). `PROVIDERS` (cerut 2026-11-17,

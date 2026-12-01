@@ -2,6 +2,10 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.0.0-beta.31 — în pregătire
+- Prognoză producție: scoase tabelul „Cât de bine a nimerit” și notele adăugate în 1.0.0-beta.30 (orientarea
+  panourilor, plafonul zilnic, de unde pornește încărcarea). Calculul prognozei rămâne cel din 1.0.0-beta.30.
+
 ## 1.0.0-beta.30 — 2026-12-01
 - Export pentru diagnostic: bară de progres. Cât Pi-ul pregătește fișierul, bara curge și arată secundele; la
   descărcare arată cât din cât („Descărcat 1,3 MB din 2,2 MB”) și procentul.

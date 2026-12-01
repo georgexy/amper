@@ -130,17 +130,6 @@ def test_day_is_capped_at_the_best_recent_day(tmp_path):
         assert tot <= cal["day_max"] * forecast.DAY_CAP + 0.01
 
 
-def test_accuracy_of_the_past_days(tmp_path):
-    db = setup(tmp_path)
-    yesterday = forecast._day_key(NOW - DAY)
-    db.set_meta(forecast.LOG, json.dumps({yesterday: 9.9}))      # ce prognozase Pi-ul cu o zi înainte
-    db.conn.execute("INSERT INTO energy_daily (day, device, pv_kwh) VALUES (?, 'inv', 2.6)", (yesterday,))
-    rep = forecast.build(db, {"kwh": 8, "capacity_kwh": 16, "soc": 50}, fetch, NOW)
-    row = next(r for r in rep["accuracy"] if r["day"] == yesterday)
-    assert row["ahead"] == 9.9 and row["real"] == 2.6 and row["model"] == pytest.approx(day_true(yesterday), rel=0.25)
-    assert json.loads(db.get_meta(forecast.LOG))[forecast._day_key(NOW + DAY)] > 0   # mâine, păstrată
-
-
 # ---------------- avertizarea ----------------
 class N:
     def __init__(self):
