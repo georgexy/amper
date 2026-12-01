@@ -307,6 +307,12 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   cunoscuți, cu imaginea SD) abia după testul complet al imaginii pe un card + Pi de rezervă. 0.3.0 stabilă nu se mai lansează.
 - **NU publica (merge + release) până nu spune explicit „publică”** (cerut 2026-10-27, după ce beta.5 a ieșit prea
   devreme). Lucrul se adună pe ramură; CHANGELOG are secțiunea „— în pregătire” până la publicare.
+- **GREȘEALĂ de evitat (2026-12-01, cerut „să nu se mai întâmple”):** după o repornire a mediului, copia locală era pe
+  `main`, iar `git push` simplu a trimis 3 commit-uri direct în `main` (fără PR, înainte de „publică”). Reguli:
+  (1) la începutul fiecărei sesiuni și ÎNAINTE de orice commit: `git branch --show-current` trebuie să fie ramura de
+  lucru (`claude/...`); dacă e `main`: `git fetch origin <ramura> && git checkout -B <ramura> origin/<ramura>`;
+  (2) push DOAR explicit: `git push origin HEAD:<ramura-de-lucru>` (niciodată `git push` simplu); (3) în `main`
+  ajunge cod numai prin PR + merge, după „publică”.
 
 ## Ghid de configurare + securitate (0.3.0, 2026-10-27)
 - Setările din aplicație stau în `/var/lib/amper/settings.yaml` (scris de serviciul amper, 600), aplicat peste
