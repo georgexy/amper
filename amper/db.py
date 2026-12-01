@@ -179,6 +179,35 @@ class Database:
         with self.lock:
             return [dict(r) for r in self.conn.execute("SELECT * FROM alerts WHERE ts_end IS NULL").fetchall()]
 
+    def set_alert_start(self, alert_id: int, ts: int) -> None:
+        """Ora începutului unei alerte deschise, corectată după saltul ceasului (Pi fără ceas cu baterie)."""
+        with self.lock:
+            self.conn.execute("UPDATE alerts SET ts_start=? WHERE id=?", (ts, alert_id))
+
+    def sample_rowids(self) -> dict[str, int]:
+        """Ultimul rând din citirile brute: ce se scrie după el e al rulării de acum."""
+        with self.lock:
+            return {t: self.conn.execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {t}").fetchone()[0]
+                    for t in ("pack_samples", "inverter_samples")}
+
+    def shift_samples(self, after: dict[str, int], old_now: float, delta: float) -> int:
+        """Citirile scrise în rularea de acum înainte ca ora să vină de pe internet (rândurile de după `after`,
+        cu ora veche, până la `old_now`) se mută cu saltul ceasului; mediile la 5 minute din intervalul lor se
+        refac la următoarea agregare. Întoarce câte rânduri s-au mutat."""
+        n = 0
+        with self.lock:
+            for src, dst in (("pack_samples", "pack_5m"), ("inverter_samples", "inverter_5m")):
+                r0 = int(after.get(src, 0))
+                lo = self.conn.execute(f"SELECT MIN(ts) FROM {src} WHERE rowid > ? AND ts <= ?",
+                                       (r0, old_now)).fetchone()[0]
+                if lo is None:
+                    continue
+                n += self.conn.execute(f"UPDATE {src} SET ts = ts + ? WHERE rowid > ? AND ts <= ?",
+                                       (int(round(delta)), r0, old_now)).rowcount
+                self.conn.execute(f"DELETE FROM {dst} WHERE ts >= ? AND ts <= ?",
+                                  (lo - lo % AGG_SECONDS, old_now))
+        return n
+
     def close_alert(self, alert_id: int, ts: int) -> None:
         with self.lock:
             self.conn.execute("UPDATE alerts SET ts_end=? WHERE id=?", (ts, alert_id))
@@ -413,7 +442,7 @@ class Database:
         out: dict[int, dict] = {}
         with self.lock:
             for kind, cols in (("inverter", "AVG(pv_power) pv, AVG(load_power) load, AVG(ac_in_power) ac_in"),
-                               ("pack", "AVG(soc) soc")):
+                               ("pack", "AVG(soc) soc, AVG(power) bat")):
                 last = self.conn.execute(f"SELECT MAX(ts) FROM {kind}_5m").fetchone()[0]
                 split = max(start, (last + AGG_SECONDS) if last is not None else start)
                 rows = self.conn.execute(
@@ -432,8 +461,11 @@ class Database:
                         for c in ("pv", "load", "ac_in"):
                             if r[c] is not None:
                                 o[c] = o.get(c, 0.0) + r[c]
-                    elif r["soc"] is not None:
-                        o.setdefault("socs", []).append(r["soc"])
+                    else:
+                        if r["soc"] is not None:
+                            o.setdefault("socs", []).append(r["soc"])
+                        if r["bat"] is not None:
+                            o["bat"] = o.get("bat", 0.0) + r["bat"]
         for o in out.values():
             socs = o.pop("socs", None)
             if socs:

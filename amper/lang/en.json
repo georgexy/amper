@@ -870,5 +870,14 @@
  "Pornește acum încărcarea (generatorul)": "Start charging now (the generator)",
  "În următoarele # de ore bateria coboară cel mai jos la # %, azi la #:#.": "Over the next # hours the battery goes lowest to # %, today at #:#.",
  "În următoarele # de ore bateria coboară cel mai jos la # %, mâine la #:#.": "Over the next # hours the battery goes lowest to # %, tomorrow at #:#.",
- "În următoarele # de ore bateria coboară cel mai jos la # %, poimâine la #:#.": "Over the next # hours the battery goes lowest to # %, the day after tomorrow at #:#."
+ "În următoarele # de ore bateria coboară cel mai jos la # %, poimâine la #:#.": "Over the next # hours the battery goes lowest to # %, the day after tomorrow at #:#.",
+ "Mai rău decât la avertizarea de la #:#": "Worse than at the warning of #:#",
+ "Pi-ul a pornit. Nu au fost date între # #:# și #:# ({}) — probabil o pană de curent.": "The Pi started. No data between # #:# and #:# ({}) — probably a power cut.",
+ "Amper a pornit din nou. Nu au fost date între # #:# și #:# ({}).": "Amper started again. No data between # #:# and #:# ({}).",
+ "Ora Pi-ului nu e încă sincronizată (fără internet?), deci nu știu cât a lipsit": "The Pi's clock is not synchronised yet (no internet?), so I don't know how long it was down",
+ "Ora Pi-ului nu e încă sincronizată (fără internet?), deci nu știu cât a lipsit.": "The Pi's clock is not synchronised yet (no internet?), so I don't know how long it was down.",
+ "Ultimele date salvate sunt de la # #:#.": "The last saved data is from # #:#.",
+ "Ultimele date salvate sunt de la # #:#": "The last saved data is from # #:#",
+ "Ora trebuie să fie între # și #.": "The hour must be between # and #.",
+ "Mai rău decât la avertizarea de la #:#: {...}": "Worse than at the warning of #:#: {...}"
 }

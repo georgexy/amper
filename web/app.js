@@ -1094,6 +1094,29 @@ function renderFcSettings(s) {
   $("#fc-content").hidden = !s.enabled;
   $("#fc-gen").checked = !!s.notify;
   $("#fc-gen-set").hidden = !s.notify;
+  // orele de liniște: „fără” = aceeași oră la ambele capete
+  const qf = $("#fc-q-from"), qt = $("#fc-q-to"), hh = (h) => `${String(h).padStart(2, "0")}:00`;
+  if (!qf.options.length) {
+    qf.innerHTML = `<option value="off">${esc(t("fără"))}</option>` + [...Array(24).keys()].map((h) => `<option value="${h}">${hh(h)}</option>`).join("");
+    qt.innerHTML = [...Array(24).keys()].map((h) => `<option value="${h}">${hh(h)}</option>`).join("");
+  }
+  const off = s.quiet_from === s.quiet_to;
+  qf.value = off ? "off" : String(s.quiet_from);
+  qt.value = String(s.quiet_to);
+  qt.hidden = $("#fc-q-dash").hidden = off;
+}
+const FC_DIR = { 90: "est", 120: "sud-est", 150: "sud-sud-est", 180: "sud", 210: "sud-sud-vest", 240: "sud-vest", 270: "vest" };
+// cât de bine a nimerit prognoza în zilele trecute (cerută 2026-12-01, după pana din 29→30.11)
+function fcAccuracy(r) {
+  const acc = r.accuracy || [];
+  if (!acc.length) return "";
+  const kwh = (v) => (v == null ? "–" : `${num(v, 1)} kWh`);
+  const rows = acc.map((d) => `<tr><th>${esc(new Date(d.day + "T12:00").toLocaleDateString(LOC, { weekday: "short", day: "numeric", month: "short" }))}</th>
+    <td>${kwh(d.ahead)}</td><td>${kwh(d.model)}</td><td><b>${kwh(d.real)}</b></td></tr>`).join("");
+  return `<h3 class="fc-h">${esc(t("Cât de bine a nimerit"))}</h3>
+    <div class="nr-tw"><table class="nr-t"><thead><tr><th></th><th>${esc(t("Prognozat"))}<br><small>${esc(t("cu o zi înainte"))}</small></th>
+      <th>${esc(t("Modelul de acum"))}<br><small>${esc(t("pe vremea care a fost"))}</small></th><th>${esc(t("Real"))}</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="note">${esc(t("„Prognozat” apare pentru zilele în care prognoza era pornită cu o zi înainte. „Modelul de acum” arată cât de bine se potrivește ce a învățat Pi-ul despre panouri cu producția reală."))}</p>`;
 }
 async function loadForecast() {
   const box = $("#fc-body");
@@ -1129,7 +1152,13 @@ async function loadForecast() {
     (r.weather_stale ? `<p class="note">${esc(t("Prognoza meteo nu s-a putut actualiza; folosesc ultima descărcată."))}</p>` : "") +
     fcChart(r) +
     `<div class="nr-tw"><table class="nr-t"><thead><tr><th></th><th>${esc(t("Soare"))}</th><th>${esc(t("Consum"))}</th><th>${esc(t("Bateria minim"))}</th><th>${esc(t("La final"))}</th></tr></thead><tbody>${rows}</tbody></table></div>` +
-    `<p class="note">${esc(tf("Estimare: vremea de la Open-Meteo; producția panourilor învățată din ultimele 14 zile ({0} ore cu soare); consumul = media fiecărei ore din ultimele {1} zile. Generatorul și rețeaua nu intră în socoteală.", cal.hours, r.profile_days))}</p>`;
+    fcAccuracy(r) +
+    `<p class="note">${esc(tf("Estimare: vremea de la Open-Meteo; producția panourilor învățată din ultimele 14 zile ({0} ore cu soare); consumul = media fiecărei ore din ultimele {1} zile. Generatorul și rețeaua nu intră în socoteală.", cal.hours, r.profile_days))}` +
+    (cal.mode === "split" && cal.tilt != null ? " " + esc(tf("Panourile, după producția lor: înclinate cam {0}°, spre {1}.", cal.tilt, t(FC_DIR[cal.az] || "sud"))) : "") +
+    (cal.day_max ? " " + esc(tf("O zi nu poate depăși {0} kWh (cea mai bună zi din ultimele 14, cu 20 % în plus).", num(cal.day_max * 1.2, 1))) : "") +
+    (r.basis === "amper" ? " " + esc(tf("Pornește de la încărcarea calculată de Amper ({0} %), nu de la cea din BMS.", num(r.soc_now, 0)))
+      : r.basis === "mixed" ? " " + esc(tf("Pornește de la încărcarea calculată de Amper ({0} %); la modulele unde BMS-ul arată mai puțin, de la BMS.", num(r.soc_now, 0)))
+      : r.basis === "bms" ? " " + esc(t("Pornește de la încărcarea din BMS (Amper încă n-a învățat modulele).")) : "") + `</p>`;
 }
 async function fcSave(body) {
   try {
@@ -1164,6 +1193,14 @@ $("#fc-q").oninput = () => {
   }, 350);
 };
 $("#fc-min").onchange = (e) => fcSave({ min_soc: +e.target.value });
+$("#fc-q-from").onchange = $("#fc-q-to").onchange = () => {
+  const f = $("#fc-q-from").value;
+  if (f === "off") return fcSave({ quiet_from: 0, quiet_to: 0 });
+  const was = fc.data?.settings || {};
+  let to = +$("#fc-q-to").value;
+  if (was.quiet_from === was.quiet_to || to === +f) to = (+f + 9) % 24;   // din „fără”: 9 ore de liniște
+  fcSave({ quiet_from: +f, quiet_to: to });
+};
 $("#fc-gen").onchange = (e) => fcSave({ notify: e.target.checked });
 $("#fc-on").onchange = (e) => {
   $("#fc-content").hidden = !e.target.checked;

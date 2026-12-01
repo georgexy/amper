@@ -1340,7 +1340,7 @@ def make_app(engine) -> web.Application:
     from . import capacity, forecast
 
     async def forecast_get(request):
-        rep = await asyncio.to_thread(forecast.build, engine.db, engine.bank())
+        rep = await asyncio.to_thread(forecast.build, engine.db, engine.forecast_bank())
         if isinstance(rep.get("advice"), dict):
             rep["advice"]["text"] = i18n.tr(rep["advice"]["text"])
         return _json(rep)
@@ -1357,7 +1357,8 @@ def make_app(engine) -> web.Application:
         body = await request.json()
         try:
             s = await asyncio.to_thread(forecast.save_settings, engine.db,
-                                        {k: body[k] for k in ("enabled", "lat", "lon", "place", "min_soc", "notify") if k in body})
+                                        {k: body[k] for k in ("enabled", "lat", "lon", "place", "min_soc", "notify",
+                                                             "quiet_from", "quiet_to") if k in body})
         except (TypeError, ValueError) as e:
             return _json({"error": str(e) or "valoare greșită"}, 400)
         return _json({"ok": True, "settings": s})

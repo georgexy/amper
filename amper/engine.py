@@ -24,7 +24,8 @@ class DeviceState:
         self.cfg = cfg
         self.driver = driver
         self.reading = None
-        self.last_ok: float | None = None
+        self.last_ok: float | None = None         # ora de perete a ultimului răspuns (afișare)
+        self.last_ok_mono: float | None = None    # același moment pe ceasul monoton (vârsta, fără salturi de oră)
         self.error: str | None = None
         self.errors = 0
         # a răspuns în ultimele `connected_days` zile (acum sau în istoric); cele nelegate nu se afișează
@@ -52,14 +53,28 @@ class DeviceState:
             or getattr(self.driver, "cell_count", None)
         return round(n * CELL_NOMINAL_V, 2) if isinstance(n, int) and n >= 4 else PACK_NOMINAL_V
 
-    def to_dict(self, now: float, stale_after: float) -> dict:
+    def mark_ok(self, reading, now: float | None = None, mono: float | None = None) -> None:
+        """O citire reușită: ora ei pe ceasul de perete și pe cel monoton."""
+        self.reading, self.error, self.errors = reading, None, 0
+        self.last_ok = time.time() if now is None else now
+        self.last_ok_mono = time.monotonic() if mono is None else mono
+        self.seen_at = self.last_ok
+
+    def ok_age(self, now: float, mono: float | None = None) -> float | None:
+        """De cât timp n-a mai răspuns (s); None = n-a răspuns în rularea asta. Cu `mono`, pe ceasul monoton."""
+        if mono is not None and self.last_ok_mono is not None:
+            return mono - self.last_ok_mono
+        return None if self.last_ok is None else now - self.last_ok
+
+    def to_dict(self, now: float, stale_after: float, mono: float | None = None) -> dict:
         r = self.reading.to_dict() if self.reading else None
         if r:
             r.get("raw", {}).pop("regs", None)
+        age = self.ok_age(now, mono)
         return dict(id=self.cfg["id"], name=self.cfg.get("name", self.cfg["id"]), type=self.cfg["type"],
-                    kind=self.driver.kind, reading=r, last_ok=self.last_ok, error=self.error,
+                    kind=self.driver.kind, reading=r, last_ok=self.last_ok, error=self.error, ok_age=age,
                     connected=self.connected, port=self.cfg.get("port"), port_missing=self.port_missing(),
-                    stale=self.last_ok is None or now - self.last_ok > stale_after,
+                    stale=age is None or age > stale_after,
                     capacity_ah=self.cfg.get("capacity_ah") or (r or {}).get("capacity_ah"),
                     restarting=bool(self.restart_until and now < self.restart_until), forced=dict(self.forced),
                     nominal_voltage=self.nominal_voltage() if self.driver.kind == "pack" else None)
@@ -88,12 +103,20 @@ class Engine:
         for d in cfg["devices"]:
             self.devices[d["id"]] = DeviceState(d, make_driver(d, cfg["devices"]))
         self.started = time.time()
+        self.started_mono = time.monotonic()      # pornirea pe ceasul monoton: cât merge de fapt serviciul
+        # pentru „Pi-ul a pornit”: ultima citire de dinainte de pornire (ora reală) și unde încep citirile rulării
+        # de acum (cele scrise înainte de sincronizarea orei se mută cu saltul ceasului, vezi check_clock)
+        self.boot_last_sample = self.db.last_sample_ts()
+        self._rowids0 = self.db.sample_rowids()
+        from .presence import clock_synced
+        self._synced_at_start = clock_synced()
+        self._clock_fixed = False
         seen = self.db.last_seen(int(self.started - self.connected_days() * 86400))
         for k, st in self.devices.items():
             st.connected, st.seen_at = k in seen, seen.get(k)
         # alertele deschise rămân deschise peste o repornire (nu se mai trimit o dată);
         # cele vechi, fără cheie, se închid ca înainte
-        for r in self.alerts.restore(self.db.open_alerts(), self.started):
+        for r in self.alerts.restore(self.db.open_alerts(), self.started, self.started_mono):
             self.db.close_alert(r["id"], int(self.started))
         self._load_forced()
         from .cell_health import Tracker
@@ -161,6 +184,17 @@ class Engine:
         if abs(delta) < 5:
             return 0.0
         log.info("ceasul sistemului s-a corectat cu %+.0f s", delta)
+        # citirile scrise de la pornire cu ora veche (ceasul încă nesincronizat): mutate cu același salt, ca să
+        # nu strice graficele și intervalul penei. O singură dată, la prima sincronizare după pornire.
+        if (delta > 60 and not self._clock_fixed and self._synced_at_start is not True
+                and time.monotonic() - self.started_mono < 6 * 3600):
+            self._clock_fixed = True
+            try:
+                n = self.db.shift_samples(self._rowids0, time.time() - delta, delta)
+                if n:
+                    log.info("%d citiri salvate înainte de sincronizarea orei au fost mutate cu %+.0f s", n, delta)
+            except Exception:
+                log.exception("citirile de dinainte de sincronizarea orei")
         self.started += delta
         for st in self.devices.values():
             if st.last_ok is not None:
@@ -174,14 +208,17 @@ class Engine:
                 st.forced[m] += delta
         for k in self._energy_t:
             self._energy_t[k] += delta
-        self.alerts.shift_clock(delta)
+        self.alerts.shift_clock(delta, offset)
         return delta
 
     # ---------------- stare ----------------
     def snapshot(self, now: float | None = None) -> dict:
+        """Starea de acum. În funcționare (fără `now`), vârstele citirilor și cât merge serviciul (`uptime`) se
+        măsoară cu ceasul monoton; cu `now` dat (simulări, teste), cu ora dată."""
+        mono = time.monotonic() if now is None else None
         now = now or time.time()
         stale_after = max(30, self.cfg["poll_interval"] * 6)
-        devs = {k: v.to_dict(now, stale_after) for k, v in self.devices.items()}
+        devs = {k: v.to_dict(now, stale_after, mono) for k, v in self.devices.items()}
         # SOC-ul calculat de Amper lângă cel din BMS; cu sursa „amper”, el ia locul SOC-ului în citire (deci în bancă,
         # pe ecrane, în prognoză și în alerte), iar al BMS-ului rămâne în `soc_bms`
         for k, d in devs.items():
@@ -198,7 +235,9 @@ class Engine:
                 if cap:
                     d["capacity_ah"] = cap
                     r["remaining_ah"] = round(float(cap) * info["soc"] / 100, 1)
-        return dict(ts=now, started=self.started, devices=devs, bank=self._bank(devs), soc_source=self.soc_source,
+        uptime = mono - self.started_mono if mono is not None else now - self.started
+        return dict(ts=now, started=self.started, uptime=uptime, devices=devs, bank=self._bank(devs),
+                    soc_source=self.soc_source,
                     alerts=self.alerts.active_list(), notifications=self.notifier.enabled,
                     app_version=self.app_version() if self.app_version else None)
 
@@ -257,8 +296,7 @@ class Engine:
                         pending = None
                 if st.gen != gen:                # deconectat cât timp citirea era în curs
                     continue
-                st.reading, st.last_ok, st.error, st.errors = r, time.time(), None, 0
-                st.seen_at = st.last_ok
+                st.mark_ok(r)
                 if not st.connected:             # prima citire de la un dispozitiv nou (ex. un Daly abia legat)
                     how = getattr(st.driver, "link_desc", "")
                     log.info("%s: conectat%s", st.cfg["id"], f" ({how})" if how else "")
@@ -308,6 +346,8 @@ class Engine:
             except Exception:
                 log.exception("SOC calculat / testul de capacitate")
             snap = self.snapshot()
+            if self.check_clock():       # ora a venit chiar acum (bucla e lentă la pornire): starea, din nou
+                snap = self.snapshot()
             try:
                 self.alerts.process(snap)
             except Exception:
@@ -343,6 +383,38 @@ class Engine:
 
     def bank(self) -> dict:
         return self.snapshot()["bank"]
+
+    def forecast_bank(self) -> dict:
+        """Banca pentru prognoză: SOC-ul calculat de Amper pe fiecare modul, oricare ar fi cel afișat, iar la o
+        nepotrivire BMS–Amper cel mai mic dintre ele; capacitatea reală (învățată) unde există. Pragul prognozei e
+        astfel din energia utilizabilă reală (2026-11-30: cu SOC-ul din BMS, Seplos 2 arăta 9 % și Seplos 3 19 %
+        când banca s-a oprit). Fără estimarea Amper (încă neînvățată), SOC-ul din BMS."""
+        devs = self.snapshot()["devices"]
+        used = []
+        for d in devs.values():
+            if d["kind"] != "pack" or not d.get("reading"):
+                continue
+            info, bms = d.get("soc_info") or {}, d.get("soc_bms")
+            mine = info.get("soc")
+            if mine is None:
+                soc = d["reading"].get("soc") if bms is None else bms
+            elif info.get("mismatch") and bms is not None:
+                soc = min(mine, bms)
+            else:
+                soc = mine
+            if soc is None:
+                continue
+            if info.get("cap") and info.get("cap_kind") in ("measured", "relative"):
+                d["capacity_ah"] = info["cap"]
+            d["reading"] = dict(d["reading"], soc=soc)
+            if d.get("capacity_ah"):
+                d["reading"]["remaining_ah"] = round(float(d["capacity_ah"]) * soc / 100, 1)
+            used.append("amper" if mine is not None and soc == mine else "bms" if mine is None else "min")
+        b = self._bank(devs)
+        if b:
+            b["basis"] = "amper" if used and all(u == "amper" for u in used) else \
+                "bms" if used and all(u == "bms" for u in used) else "mixed"
+        return b
 
     def connected_days(self) -> float:
         return float(self.cfg.get("connected_days") or 5)
@@ -383,10 +455,12 @@ class Engine:
                 log.exception("eroare la scrierea în baza de date")
 
     def store_once(self, now: float | None = None) -> None:
+        mono = time.monotonic() if now is None else None
         now = now or time.time()
         stale_after = max(30, self.cfg["poll_interval"] * 6)
         for st in self.devices.values():
-            if st.reading is None or st.last_ok is None or now - st.last_ok > stale_after:
+            age = st.ok_age(now, mono)
+            if st.reading is None or age is None or age > stale_after:
                 continue
             if isinstance(st.reading, PackReading):
                 self.db.insert_pack(st.reading, ts=int(now), soc_amper=self.soc.soc(st.cfg["id"], self._rated(st)))
@@ -426,7 +500,7 @@ class Engine:
             await self.refresh_capacity()
             try:
                 from . import forecast
-                await asyncio.to_thread(forecast.check, self.db, self.notifier, self.bank())
+                await asyncio.to_thread(forecast.check, self.db, self.notifier, self.forecast_bank())
             except Exception:
                 log.exception("eroare la prognoză")
             try:
@@ -500,6 +574,7 @@ class Engine:
             if b and (b.get("ble") or b.get("port")):
                 daly_auto.exclude(b, f"{name}: {link or b.get('name') or b.get('ble') or b.get('port')}", reason)
             st.reading, st.last_ok, st.error, st.errors, st.connected = None, None, None, 0, False
+            st.last_ok_mono = None
             action = "freed"
         else:
             task = self._tasks.pop(dev_id, None)

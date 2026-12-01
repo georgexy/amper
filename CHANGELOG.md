@@ -8,6 +8,25 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 - Frecvența rețelei (sau a generatorului), pe toate temele: Cadrane (rândul invertorului), Flux (sub Rețea),
   Carduri (sub tensiunea rețelei), Casă 3D (eticheta și fișa Rețelei). Apare doar când e tensiune la intrare.
   Citită din invertor: Growatt registrul 21; Voltronic/Easun din QPIGS; Deye registrul 79 (de confirmat).
+- Ceasul Pi-ului după o pană (Pi-ul n-are ceas cu baterie; ora vine de pe internet abia după câteva minute):
+  - fără alerte false „nu mai comunică” la pornire: duratele alertelor se măsoară acum cu un ceas care nu sare
+    când vine ora, iar un dispozitiv care n-a răspuns încă e anunțat abia după 2 minute de funcționare reală;
+  - alertele nu mai rămân deschise zeci de minute după ce dispozitivele răspund din nou;
+  - „Pi-ul a pornit” se trimite după ce vine ora corectă, cu durata reală a penei (înainte: „între 05:48 și 05:48,
+    1 min” după 8 ore fără curent). Fără internet în 10 minute, mesajul spune că durata nu se știe;
+  - citirile salvate înainte să vină ora sunt mutate la ora lor reală (graficele nu mai au bucăți în trecut).
+- Prognoza producției:
+  - panourile se învață pe soare direct și lumină difuză, cu orientarea lor (înclinare, direcție) dedusă din
+    producție; înainte, un singur raport învățat din dimineți senine supraestima de câteva ori zilele noroase;
+  - orele în care PV-ul a fost tăiat (bateria plină) se recunosc după puterea bateriei, nu după SOC-ul din BMS;
+  - o zi nu mai poate fi prognozată peste cea mai bună zi din ultimele 14 (+20 %);
+  - pornește de la SOC-ul calculat de Amper (oricare ar fi cel afișat); la o nepotrivire cu BMS-ul, de la cel mai
+    mic dintre ele;
+  - „Cât de bine a nimerit”: pe zilele trecute, ce prognozase Pi-ul cu o zi înainte, ce dă modelul de acum și cât
+    s-a produs de fapt.
+- Alerte generator: avertizarea vine din timp, de cum se vede că bateria ajunge sub prag în următoarele 24 de ore
+  (seara, pentru noapte), nu o dată pe zi calendaristică; din nou doar dacă situația se agravează. „Ore de liniște”
+  (implicit 22–7) în care nu vine nicio avertizare. Nu mai apare „îi lipsesc cam 0,0 kWh”.
 
 ## 1.0.0-beta.29 — 2026-11-25
 - Istoric: aplicația aduce graficele în fundal de la pornire (toate intervalele) și le ține la zi cât e deschisă, așa

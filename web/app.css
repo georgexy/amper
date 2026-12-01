@@ -954,3 +954,9 @@ body[data-look="casa"] nav.tabs { z-index: 6; }
 
 /* Carduri: frecvența rețelei sub tensiune (1.0.0-beta.30) */
 .c-it .v small.hz { display: block; font-size: 12px; font-weight: 500; color: var(--muted); text-align: right; }
+
+/* Prognoză: orele de liniște și „cât de bine a nimerit” (1.0.0-beta.30) */
+.fc-quiet-row { border-radius: 14px; margin: -2px 0 10px; }
+.row-check > span.fc-quiet { display: flex; align-items: center; gap: 6px; flex: none; }
+.fc-quiet select { min-width: 74px; width: auto; }
+.fc-h { font-size: 15px; margin: 18px 0 6px; }

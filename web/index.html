@@ -147,12 +147,15 @@
           </div>
         </section>
         <div id="fc-body"></div>
-        <label class="row-check fc-switch"><span><b>Alerte generator</b><small>O notificare pe zi, doar dacă bateria ar
-          coborî sub prag în următoarele 24 de ore, cu ora până la care să pornești generatorul. Pentru cine are
-          generator; cu rețea nu e nevoie.</small></span><input type="checkbox" id="fc-gen"></label>
+        <label class="row-check fc-switch"><span><b>Alerte generator</b><small>O notificare din timp dacă bateria ar coborî sub prag în următoarele 24 de ore
+          (din nou doar dacă se agravează), cu ora până la care să pornești generatorul. Pentru cine are generator;
+          cu rețea nu e nevoie.</small></span><input type="checkbox" id="fc-gen"></label>
         <div id="fc-gen-set" hidden>
           <label class="row-check"><span><b>Pragul de jos</b><small>Sub el îți spun să pornești generatorul</small></span>
             <select id="fc-min"></select></label>
+          <div class="row-check fc-quiet-row"><span><b>Ore de liniște</b><small>Fără avertizări în orele astea: dacă
+            bateria ar ajunge sub prag noaptea, avertizarea vine dinainte, seara</small></span>
+            <span class="fc-quiet"><select id="fc-q-from" aria-label="De la ora"></select><span id="fc-q-dash">–</span><select id="fc-q-to" aria-label="Până la ora"></select></span></div>
         </div>
         <p class="note">Vremea vine de la Open-Meteo (gratuit, fără cont). Pi-ul trimite doar coordonatele localității.</p>
       </div>

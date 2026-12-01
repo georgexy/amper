@@ -660,6 +660,53 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   input 21 „Line Freq” ×0,01 Hz (verificat în V0.17), Voltronic QPIGS câmpul 1, Deye holding 79 ×0,01 (NEVERIFICAT),
   SRNE nimic; simulatorul dă 231 V / ~50 Hz la intrare. app.js `gridHz(ir)` (gol fără tensiune > 50 V): `invLine`
   (Cadrane), nodul Rețea (Flux), `v-grid` + `small.hz` (Carduri), `cl-grid` și fișa Rețea (Casă 3D).
+
+## Ceasul fără RTC: alerte, pornire, citiri (1.0.0-beta.30, cerut 2026-12-01, după pana din 29→30.11)
+- Ce s-a întâmplat: a doua pornire cu ora salvată (14:16:52); timesyncd a sărit +2795 s la 15:04:01, între
+  `check_clock` și `alerts.process` (bucla lentă la pornire) → 4 × comm_lost „de 46 min” (age = now − started vechi),
+  apoi `shift_clock` a mutat și alertele abia create cu 46 min în viitor → deschise până la 15:53; presence:
+  „între 05:48 și 05:48 (1 min)” (pana reală ~8 h 15 min).
+- Acum: `DeviceState.mark_ok/ok_age`, `last_ok_mono`; `snapshot()` fără `now` dă `ok_age` (monoton) pe dispozitiv
+  și `uptime` (`started_mono`); `alerts.evaluate` le folosește (fallback pe ora de perete când lipsesc, pentru
+  simulări/teste). `AlertManager.process(snap, now, mono)`: hold/CLEAR_AFTER/`first_seen`/`last_seen` pe `mono`
+  (live = time.monotonic(); cu `now` dat = `now`), `fired_at` = ora de perete + `off` (ora − monoton la declanșare;
+  None la `restore` și în simulări). `shift_clock(delta, offset)` corectează doar `fired_at` (și `alerts.ts_start`,
+  `db.set_alert_start`) la alertele cu `off` vechi. `tick_loop`: `check_clock` și după snapshot (refăcut la salt).
+- `check_clock` la prima sincronizare (salt > 60 s, < 6 h de la pornire, ceasul nesincronizat la pornire):
+  `db.shift_samples(rowid-urile de la pornire, ora veche, salt)` mută citirile brute ale rulării de acum cu ora
+  veche și șterge mediile 5 min din intervalul lor (refăcute la `rollup`). `Engine.boot_last_sample` = ultima
+  citire de dinainte de pornire.
+- `presence.clock_synced()` (`/run/systemd/timesync/synchronized`, altfel `timedatectl NTPSynchronized`, None fără
+  systemd); `Presence.run` așteaptă ora (`SYNC_WAIT` 600 s), apoi `startup_message(pornirea pe ora sincronizată,
+  boot_last_sample, uptime-ul de la pornire, synced)`; nesincronizat → „Ora Pi-ului nu e încă sincronizată…”.
+  Dacă intervalul trece de o zi, data apare lângă oră. Teste: `tests/test_clock.py`.
+
+## Prognoza după pana din 29→30.11 (1.0.0-beta.30, cerut 2026-12-01)
+- Vremea fusese bună (radiația ±25 %); greșeala era în Amper: k = 6,82 învățat din dimineți senine 09–10 (restul
+  zilei PV tăiat la 98 %), real 1–3 pe nori → 29.11: ~8 kWh prognozați, 2,6 reali; prognoza pornea din SOC-ul BMS
+  (soc_source „bms”, Seplos supraestimat); avertizarea o dată pe zi calendaristică → 00:24 pentru noaptea 29→30;
+  „îi lipsesc cam 0,0 kWh”.
+- `forecast.py`: vremea cere și `direct_normal_irradiance`, `diffuse_radiation` (cache-ul fără `dni` se reîmprospătează);
+  `_by_hour` → {h: {ghi, dni, dhi, cloud}}. `sun_vec` (poziția soarelui, almanah), `_beam_factor(tilt, az)`.
+  `calibrate(hist, rad, lat, lon)`: ore cu ghi ≥ `MIN_RAD` 50, fără `_limited` (bateria — `db.hourly` dă acum `bat` =
+  Σ AVG(power) pachete, + = încărcare — nu primea > max(150 W, 10 % PV) și PV ≥ 80 % din consum; fără `bat`: SOC ≥ 95),
+  ponderi 0,5^(vechime/`HALF_LIFE_D` 7 zile), grilă `TILTS` × `AZIMUTHS`, `_fit2` (a, b ≥ 0, cele mai mici pătrate);
+  `mode` split | ghi (fără componente: un raport pe ghi), `k` = raportul mediu (afișare), `approx` ca înainte.
+  `_best_day` = `day_max` cu orele tăiate socotite după model (altfel zilele senine cu bateria plină, 5,5 kWh văzuți,
+  plafonau și ziua senină cu bateria goală — abatere conștientă de la „maximul văzut × 1,2” propus de utilizator).
+  `pv_hours` = modelul plafonat pe oră (pv_max × 1,15) și pe zi (day_max × `DAY_CAP` 1,2); folosit de `project`,
+  `pv_series`, `pv_days`, `accuracy`.
+- `Engine.forecast_bank()` (web `/api/forecast` și `check`): SOC Amper pe modul (`soc_info`), la `mismatch` min(Amper,
+  BMS), capacitatea învățată; `basis` amper | bms | mixed. `summarize`: sub prag = lipsesc ≥ `TOL_KWH` 0,1 kWh.
+- `check` (la oră): mereu `build` (păstrează `forecast_log` = prognoza de mâine, suprascrisă până la miezul nopții);
+  avertizare dacă `need` în ≤ 24 h, nu în `quiet` (setări `quiet_from`/`quiet_to`, implicit 22/7, egale = fără);
+  meta `forecast_notified` = {at, low_ts, need} (vechiul format „zi” ignorat); aceeași situație (< `EPISODE_S` 18 h și
+  low_ts ≥ acum − 2 h) din nou doar dacă pragul vine cu ≥ 1 h mai devreme sau need ≥ +max(0,5; 30 %), după
+  `REPEAT_S` 2 h, cu „Mai rău decât la avertizarea de la HH:MM: …”.
+- `accuracy` → `build.accuracy` [{day, ahead, model, real}] (real din `energy_daily`, altfel din ore). UI: `fcAccuracy`
+  („Cât de bine a nimerit”), `#fc-q-from/#fc-q-to` (ore de liniște, „fără”), nota cu orientarea, plafonul și baza SOC.
+  Teste: `tests/test_forecast_model.py` (dimineți senine tăiate + zile noroase ca datele reale, plafon, precizie,
+  avertizări, SOC Amper). NEVERIFICAT pe date reale: orientarea învățată, pragul pentru orele tăiate.
   Utilizatorul a respins încărcarea automată în GitHub/Drive: doar descărcare pe telefon.
 - `amper/backup_link.py` (în amper-update, root; `up.backup`, API `/backup`, `/backup/link|form|code|now|unlink`;
   web `/api/backup`, POST `/api/backup/{action}`, link/form/unlink cer `app_password`). `PROVIDERS` (cerut 2026-11-17,

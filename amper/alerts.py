@@ -33,11 +33,12 @@ class Condition:
 @dataclass
 class ActiveAlert:
     cond: Condition
-    first_seen: float
+    first_seen: float        # ceasul duratelor (monoton în funcționare): nu sare când vine ora de pe internet
     fired: bool = False
     db_id: int | None = None
-    fired_at: float | None = None
+    fired_at: float | None = None      # ora de perete, doar pentru afișare și baza de date
     extra: dict = field(default_factory=dict)
+    off: float | None = None           # ora de perete − ceasul monoton când s-a scris fired_at (None = nu se mută)
 
 
 def mos_note(r: dict) -> str:
@@ -94,8 +95,16 @@ def evaluate(snapshot: dict, cfg: dict, now: float) -> list[Condition]:
             continue
         if v.get("restarting"):               # repornit din Amper (comandă Daly): cel mult 2 minute
             continue
-        last = v.get("last_ok")
-        age = now - last if last else now - snapshot["started"]
+        # vârstele vin din motor, măsurate cu ceasul monoton (Pi-ul n-are ceas cu baterie: când vine ora de pe
+        # internet, ceasul sare — 2026-11-30, +2795 s → „nu mai comunică de 46 min” la 15 s după pornire).
+        # Un dispozitiv care n-a răspuns încă de la pornire: după `comm_lost_seconds` de funcționare reală.
+        if "ok_age" in v:
+            age = v["ok_age"]
+            if age is None:
+                age = snapshot["uptime"] if "uptime" in snapshot else now - snapshot["started"]
+        else:
+            last = v.get("last_ok")
+            age = now - last if last else now - snapshot["started"]
         if age > a["comm_lost_seconds"]:
             lost[d] = age
     by_port: dict[str, list[str]] = {}
@@ -292,8 +301,14 @@ class AlertManager:
         self.notifier = notifier
         self.active: dict[str, ActiveAlert] = {}
 
-    def process(self, snapshot: dict, now: float | None = None) -> None:
+    def process(self, snapshot: dict, now: float | None = None, mono: float | None = None) -> None:
+        """`now` = ora de perete (afișare, baza de date); `mono` = ceasul duratelor (hold, CLEAR_AFTER), care nu
+        sare cu ora. În funcționare (fără argumente) `mono` e time.monotonic(); cu `now` dat (simulări, teste),
+        duratele se măsoară cu `now`."""
+        live = now is None and mono is None
         now = now or time.time()
+        if mono is None:
+            mono = time.monotonic() if live else now
         conds = {c.key: c for c in evaluate(snapshot, self.cfg, now)}
         fired = {k for k, a in self.active.items() if a.fired}
         conds.update({c.key: c for c in evaluate_user(self.user_rules(), snapshot, fired)})
@@ -313,11 +328,12 @@ class AlertManager:
         for key, c in conds.items():
             act = self.active.get(key)
             if act is None:
-                act = self.active[key] = ActiveAlert(c, first_seen=now)
+                act = self.active[key] = ActiveAlert(c, first_seen=mono)
             act.cond = c                       # actualizează mesajul cu valorile curente
-            act.extra["last_seen"] = now
-            if not act.fired and now - act.first_seen >= c.hold:
+            act.extra["last_seen"] = mono
+            if not act.fired and mono - act.first_seen >= c.hold:
                 act.fired, act.fired_at = True, now
+                act.off = now - mono if live else None
                 act.db_id = self.db.open_alert(int(now), c.device, c.rule, c.level, c.message, key=c.key)
                 icon = {"critical": "🔴 ", "warning": "🟠 ", "info": "🔔 "}.get(c.level, "🟠 ")
                 self.notifier.send(icon + c.message, title="Amper: alertă",
@@ -328,7 +344,7 @@ class AlertManager:
             if key in conds:
                 continue
             act = self.active[key]
-            gone_for = now - act.extra.get("last_seen", act.first_seen)
+            gone_for = mono - act.extra.get("last_seen", act.first_seen)
             if gone_for < (self.CLEAR_AFTER if act.fired else self.PENDING_GAP):
                 continue
             self.active.pop(key)
@@ -356,17 +372,19 @@ class AlertManager:
         r = next((r for r in self.user_rules() if f"user:{r['id']}" == key), None)
         return bool(r["notify_clear"]) if r else False
 
-    def restore(self, rows: list[dict], now: float) -> list[dict]:
+    def restore(self, rows: list[dict], now: float, mono: float | None = None) -> list[dict]:
         """Preia alertele rămase deschise de la rularea anterioară, fără să le mai trimită o dată pe telefon.
-        Dacă problema nu mai există, se închid după CLEAR_AFTER (cu „Rezolvat”). Întoarce rândurile fără cheie."""
+        Dacă problema nu mai există, se închid după CLEAR_AFTER (cu „Rezolvat”). Întoarce rândurile fără cheie.
+        `mono` = ceasul duratelor (ca la `process`); ora lor din baza de date e a rulării trecute și nu se mută."""
+        mono = now if mono is None else mono
         old = []
         for r in rows:
             if not r.get("key"):
                 old.append(r)
                 continue
             c = Condition(r["key"], r["rule"], r["device"], r["level"], r["message"])
-            self.active[r["key"]] = ActiveAlert(c, first_seen=r["ts_start"], fired=True, db_id=r["id"],
-                                                fired_at=r["ts_start"], extra={"last_seen": now})
+            self.active[r["key"]] = ActiveAlert(c, first_seen=mono, fired=True, db_id=r["id"],
+                                                fired_at=r["ts_start"], extra={"last_seen": mono})
         return old
 
     def drop_device(self, device: str, now: float | None = None) -> int:
@@ -383,14 +401,20 @@ class AlertManager:
             n += 1
         return n
 
-    def shift_clock(self, delta: float) -> None:
-        """Ceasul sistemului a sărit cu `delta` s: duratele alertelor în curs rămân cele reale."""
+    def shift_clock(self, delta: float, offset: float | None = None) -> None:
+        """Ceasul sistemului a sărit cu `delta` s (`offset` = ora de perete − ceasul monoton, cel nou). Duratele
+        se măsoară cu ceasul monoton, deci nu se mută nimic la ele. Se corectează doar ora afișată (și din baza de
+        date) a alertelor declanșate ÎNAINTE de salt: cele de după au deja ora bună (2026-11-30: alertele abia
+        create au fost mutate cu 46 min în viitor și au rămas deschise 50 de minute)."""
+        if offset is None:
+            return
         for act in self.active.values():
-            act.first_seen += delta
-            if act.fired_at is not None:
-                act.fired_at += delta
-            if "last_seen" in act.extra:
-                act.extra["last_seen"] += delta
+            if act.off is None or act.fired_at is None or abs(offset - act.off) < 5:
+                continue
+            act.fired_at += offset - act.off
+            act.off = offset
+            if act.db_id and hasattr(self.db, "set_alert_start"):
+                self.db.set_alert_start(act.db_id, int(act.fired_at))
 
     PENDING_GAP = 120    # s — întreruperi tolerate înainte ca o alertă să se declanșeze
     CLEAR_AFTER = 180     # s — cât trebuie să lipsească o condiție ca alerta să fie considerată rezolvată
