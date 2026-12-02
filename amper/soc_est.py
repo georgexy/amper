@@ -3,9 +3,11 @@ curent: celulele rămăseseră la 3,30 V, ca la celelalte module).
 
 Două lucruri separate:
 - `ah_out` = Ah ieșiți de la ultima încărcare completă (net: ce intră se scade). Se numără din curentul raportat de BMS
-  la fiecare citire și NU depinde de capacitate. „Plin” se recunoaște după tensiune, nu după SOC-ul BMS-ului: celula
-  cea mai încărcată ≥ `FULL_CELL` (3,44 V), sau media celulelor ≥ `FULL_AVG` (3,40 V) cu curent mic (coada
-  încărcării). La plin, `ah_out` = 0.
+  la fiecare citire și NU depinde de capacitate. „Plin” = coada încărcării, pe fiecare modul separat (cerut
+  2026-12-02): cel puțin `FULL_HOLD_S` (10 min) fără întrerupere curent între 0 și min(4 A, 5 % din capacitate) și
+  tensiunea modulului ≥ tensiunea de încărcare a invertorului (bulk) − 0,4 V, sau, fără bulk cunoscut, media celulelor
+  ≥ 3,40 V (`capacity.tail_ok`). Nu după celula maximă: la bulk-ul de 55,0 V ea trece de 3,44 V cu 20 A încă intrând
+  (Seplos 77–92 % în BMS au primit 100 %). La plin, `ah_out` = 0.
 - capacitatea (Ah): cea învățată de `capacity.learned` (descărcări adânci, testul de capacitate, comparația dintre
   module), altfel cea din BMS / config.
 
@@ -21,11 +23,9 @@ from __future__ import annotations
 import json
 import time
 
-from .capacity import KNEE_CELL, REST_C, REST_MAX, ocv_soc
+from .capacity import KNEE_CELL, REST_C, REST_MAX, RULE, full_cfg, ocv_soc, tail_ok
 
-FULL_CELL = 3.44
-FULL_AVG = 3.40
-TAIL_C = 0.05            # „coada” încărcării: curent sub 5 % din capacitate
+TAIL_C = 0.05            # curent mic: sub 5 % din capacitate (verificarea SOC-ului din BMS la plin)
 GAP_S = 120              # peste atât între citiri, curentul nu se mai adună (lipsă de date)
 META = "soc_est"
 SAVE_EVERY = 300
@@ -37,9 +37,10 @@ MISMATCH_KEEP = 6 * 3600
 
 
 class SocEstimator:
-    def __init__(self, db=None, clock=time.time):
+    def __init__(self, db=None, clock=time.time, fc: dict | None = None):
         self.db = db
         self.clock = clock
+        self.fc = fc or full_cfg()                # pragurile pentru „plin” (capacity.full_cfg, din config)
         self.st: dict[str, dict] = {}
         self.caps: dict[str, dict] = {}          # dev → {cap, kind, rel, nights}
         self.saved_at = 0.0
@@ -47,6 +48,8 @@ class SocEstimator:
             try:
                 for dev, s in json.loads(db.get_meta(META) or "{}").items():
                     self.st[dev] = {**s, "hist": [], "last_ts": None}
+                    if s.get("rule") != RULE:     # ancorat după regula veche (celula ≥ 3,44 V): nu mai e sigur
+                        self.st[dev].update(anchored=False, full_ts=None)
             except ValueError:
                 pass
 
@@ -61,13 +64,13 @@ class SocEstimator:
         return (float(rated), "rated") if rated else (None, "none")
 
     # ---------------- citirile ----------------
-    def observe(self, dev: str, r, rated: float | None, now: float | None = None) -> None:
+    def observe(self, dev: str, r, rated: float | None, now: float | None = None, bulk: float | None = None) -> None:
+        """O citire a modulului `dev`. `bulk` = tensiunea de încărcare a invertorului (V), dacă e cunoscută."""
         now = now or self.clock()
         cap, _kind = self.cap(dev, rated)
         if not cap:
             return
         cells = [c for c in (getattr(r, "cells", None) or []) if c]
-        cmax = max(cells) if cells else None
         cmin = min(cells) if cells else None
         avg = sum(cells) / len(cells) if len(cells) >= 4 else None
         cur, soc_bms = r.current, r.soc
@@ -77,14 +80,18 @@ class SocEstimator:
             s = self.st[dev] = dict(ah_out=cap * (1 - start / 100), anchored=False, full_ts=None, last_ts=None,
                                     hist=[], mismatch=None)
         last = s.get("last_ts")
-        if cur is not None and last is not None and 0 < now - last <= GAP_S:
+        steady = last is not None and 0 < now - last <= GAP_S
+        if cur is not None and steady:
             s["ah_out"] -= cur * (now - last) / 3600       # + = încărcare → ah_out scade
         elif last is not None and now - last > GAP_S:
             s["gap"] = True
         s["last_ts"] = now
-        # plin: după tensiune (SOC-ul BMS-ului poate fi greșit tocmai de aceea)
-        full = (cmax is not None and cmax >= FULL_CELL and (cur is None or cur > -1)) or \
-            (avg is not None and avg >= FULL_AVG and cur is not None and 0 <= cur <= TAIL_C * cap)
+        # plin = coada încărcării, ținută `hold_s` fără întrerupere (SOC-ul BMS-ului poate fi greșit tocmai de aceea)
+        if steady and tail_ok(cur, r.voltage, avg, rated or cap, bulk, self.fc):
+            s["tail_since"] = s.get("tail_since") or now
+        else:
+            s["tail_since"] = None
+        full = s["tail_since"] is not None and now - s["tail_since"] >= self.fc["hold_s"]
         if full:
             s.update(ah_out=0.0, anchored=True, full_ts=now, gap=False)
         else:
@@ -150,7 +157,8 @@ class SocEstimator:
         if self.db is None or (not force and now - self.saved_at < SAVE_EVERY):
             return
         self.saved_at = now
-        keep = {d: {k: s.get(k) for k in ("ah_out", "anchored", "full_ts", "gap")} for d, s in self.st.items()}
+        keep = {d: {**{k: s.get(k) for k in ("ah_out", "anchored", "full_ts", "gap")}, "rule": RULE}
+                for d, s in self.st.items()}
         self.db.set_meta(META, json.dumps(keep))
 
     def forget(self, dev: str) -> None:

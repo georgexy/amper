@@ -5,6 +5,15 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 ## 1.0.0-beta.31 — în pregătire
 - Prognoză producție: scoase tabelul „Cât de bine a nimerit” și notele adăugate în 1.0.0-beta.30 (orientarea
   panourilor, plafonul zilnic, de unde pornește încărcarea). Calculul prognozei rămâne cel din 1.0.0-beta.30.
+- SOC-ul calculat de Amper: un modul e „plin” abia la coada încărcării — cel puțin 10 minute la rând cu curent de
+  încărcare sub 4 A (cel mult 5 % din capacitate) și tensiunea aproape de cea de încărcare a invertorului (bulk − 0,4 V;
+  bulk-ul se citește din Growatt). Fiecare modul separat. Înainte, „plin” era celula cea mai încărcată peste 3,44 V,
+  ceea ce la bulk-ul de 55,0 V se întâmpla cu 20 A încă intrând (Seplos la 77–92 % în BMS primeau 100 %).
+  - Plinul dinainte de actualizare nu mai e crezut: cifra apare cu „~” până la următoarea încărcare completă, iar
+    prognoza pornește până atunci de la SOC-ul din BMS.
+  - Capacitățile reale măsurate de la plinuri false se șterg și se refac din istoric cu regula nouă (sau la
+    următoarea descărcare adâncă de la un plin adevărat).
+  - Pragurile (4 A, 10 minute, 0,4 V) și tensiunea de încărcare se pot schimba din config (`soc_est`).
 
 ## 1.0.0-beta.30 — 2026-12-01
 - Export pentru diagnostic: bară de progres. Cât Pi-ul pregătește fișierul, bara curge și arată secundele; la

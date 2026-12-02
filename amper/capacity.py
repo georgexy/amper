@@ -3,8 +3,11 @@
 BMS-ul spune cât i s-a scris în setări (ex. 105 Ah), nu cât mai ține bateria. Singura măsurătoare cinstită e o
 descărcare de la plin până aproape de gol, cu curentul adunat pe drum (Ah):
 
-1. Plin (ancora de sus): celula maximă ≥ `FULL_CELL` (3,44 V), sau SOC ≥ 99,5 % cu celula maximă ≥ 3,40 V.
-   Măsurătoarea pornește de la ultima citire „plină” dinaintea descărcării.
+1. Plin (ancora de sus) = coada încărcării (`tail_ok` + `FULL_HOLD_S`, aceeași regulă ca la SOC-ul Amper): cel puțin
+   10 minute la rând curent între 0 și min(4 A, 5 % din capacitate) și tensiunea aproape de cea de încărcare a
+   invertorului (≥ bulk − 0,4 V; fără bulk cunoscut, media celulelor ≥ 3,40 V). Nu după celula maximă: la bulk-ul de
+   55,0 V ea trece de 3,44 V cu 20 A încă intrând (2026-12-02: „plin” la 77–92 % în BMS). Măsurătoarea pornește de la
+   ultimul moment „plin” dinaintea descărcării.
 2. Adunăm Ah scoși minus Ah băgați (încărcările parțiale de pe drum se scad), pe mediile la 5 minute + citirile brute.
    O pauză în date mai mare de `MAX_GAP` strică socoteala → măsurătoarea se abandonează.
 3. Aproape gol (ancora de jos), cu SOC-ul rămas estimat DIN TENSIUNE, nu din BMS:
@@ -26,8 +29,13 @@ import time
 
 from .night_report import reports_since
 
-FULL_CELL = 3.44
-FULL_SOC = 99.5
+# plin = coada încărcării (cerut 2026-12-02); ajustabile din config, secțiunea `soc_est` (vezi `full_cfg`)
+FULL_TAIL_A = 4.0         # curentul de încărcare sub care modulul e „în coadă” (A); cel mult 5 % din capacitate
+FULL_HOLD_S = 600         # cât trebuie să țină coada, fără întrerupere (s)
+FULL_V_MARGIN = 0.4       # tensiunea modulului ≥ tensiunea de încărcare (bulk) a invertorului − atât (V)
+FULL_AVG = 3.40           # fără bulk cunoscut: media celulelor ≥ atât (V)
+RULE = "tail-2026-12"     # regula după care sunt făcute măsurătorile salvate (alta → se refac din istoric)
+RULE_META = "capacity_rule"
 KNEE_CELL = 2.95
 REST_MAX = 3.21
 REST_C = 0.05             # „repaus” = curent sub 5 % din capacitate (5 A la 105 Ah)
@@ -51,11 +59,33 @@ def ocv_soc(v: float) -> float:
     return OCV[-1][1]
 
 
-def scan_device(rows: list[dict], rated: float, cells: int) -> list[dict]:
+def full_cfg(cfg: dict | None = None) -> dict:
+    """Pragurile pentru „plin”, cu valorile din config (`soc_est`: full_tail_a, full_hold_s, full_v_margin)."""
+    c = (cfg or {}).get("soc_est") or {}
+    return dict(tail_a=float(c.get("full_tail_a") or FULL_TAIL_A), hold_s=float(c.get("full_hold_s") or FULL_HOLD_S),
+                v_margin=float(c.get("full_v_margin") if c.get("full_v_margin") is not None else FULL_V_MARGIN))
+
+
+def tail_ok(cur, volt, avg, rated, bulk, fc: dict | None = None) -> bool:
+    """O citire din coada încărcării: curent între 0 și min(`FULL_TAIL_A`, 5 % din capacitate) ȘI tensiunea aproape
+    de cea de încărcare (modulul ≥ bulk − marjă; fără bulk, media celulelor ≥ `FULL_AVG`)."""
+    fc = fc or full_cfg()
+    lim = min(fc["tail_a"], 0.05 * rated) if rated else fc["tail_a"]
+    if cur is None or not 0 <= cur <= lim:
+        return False
+    if bulk:
+        return volt is not None and volt >= bulk - fc["v_margin"]
+    return avg is not None and avg >= FULL_AVG
+
+
+def scan_device(rows: list[dict], rated: float, cells: int, bulk: float | None = None,
+                fc: dict | None = None) -> list[dict]:
     """Măsurătorile dintr-un șir de citiri ale unui modul (în ordinea timpului, cu `dt`)."""
+    fc = fc or full_cfg()
     out: list[dict] = []
     ep = None                 # descărcarea în curs: {t_full, ah, best, zero, n}
     prev_ts = None
+    tail = 0.0                # de cât timp ține coada încărcării (s)
 
     def close():
         if ep and ep["best"] and ep["n"] and ep["zero"] / ep["n"] < ZERO_BAD:
@@ -67,9 +97,9 @@ def scan_device(rows: list[dict], rated: float, cells: int) -> list[dict]:
             continue
         gap = prev_ts is not None and r["ts"] - prev_ts > MAX_GAP
         prev_ts = r["ts"]
-        full = (cmax is not None and cmax >= FULL_CELL) or \
-            (r.get("soc") is not None and r["soc"] >= FULL_SOC and cmax is not None and cmax >= 3.40)
-        if full:
+        avg = volt / cells if volt and cells else None
+        tail = tail + min(r["dt"], MAX_GAP) if not gap and tail_ok(cur, volt, avg, rated, bulk, fc) else 0.0
+        if tail >= fc["hold_s"]:
             close()
             ep = dict(t_full=r["ts"], ah=0.0, best=None, zero=0, n=0)
             continue
@@ -99,9 +129,15 @@ def scan_device(rows: list[dict], rated: float, cells: int) -> list[dict]:
     return out
 
 
-def scan(db, packs: dict[str, dict], now: float | None = None) -> int:
-    """Analizează datele noi (de la ultima analiză, cu `OVERLAP` în urmă) și salvează măsurătorile. Câte a găsit."""
+def scan(db, packs: dict[str, dict], now: float | None = None, fc: dict | None = None) -> int:
+    """Analizează datele noi (de la ultima analiză, cu `OVERLAP` în urmă) și salvează măsurătorile. Câte a găsit.
+    Măsurătorile făcute după altă regulă de „plin” (înainte de 1.0.0-beta.31: celula maximă ≥ 3,44 V, deci și în
+    plină încărcare) se șterg și se refac din tot istoricul, cu regula de acum."""
     now = int(now or time.time())
+    if db.get_meta(RULE_META) != RULE:
+        db.clear_capacity()
+        db.set_meta(META, "0")
+        db.set_meta(RULE_META, RULE)
     last = int(float(db.get_meta(META) or 0))
     start = max(last - OVERLAP, reports_since(db))
     rows = db.pack_series(start, now, cols="ts, device, current, soc, voltage, cell_min, cell_max")
@@ -112,7 +148,8 @@ def scan(db, packs: dict[str, dict], now: float | None = None) -> int:
     for dev, p in packs.items():
         if not p.get("rated"):
             continue
-        for ev in scan_device(sorted(by.get(dev, []), key=lambda r: r["ts"]), float(p["rated"]), p.get("cells") or 16):
+        for ev in scan_device(sorted(by.get(dev, []), key=lambda r: r["ts"]), float(p["rated"]), p.get("cells") or 16,
+                              p.get("bulk_v"), fc):
             db.save_capacity(dict(ev, device=dev))
             found += 1
     db.set_meta(META, str(now))
@@ -122,13 +159,13 @@ def scan(db, packs: dict[str, dict], now: float | None = None) -> int:
 REPORT_META = "capacity_report"   # raportul gata calculat (ecranul „Capacitatea reală” doar îl afișează)
 
 
-def report(db, packs: dict[str, dict], now: float | None = None) -> dict:
+def report(db, packs: dict[str, dict], now: float | None = None, fc: dict | None = None) -> dict:
     """Tot ce arată ecranul, calculat în fundal: datele noi analizate, măsurătorile, cât de aproape e de una,
     comparația cu celelalte module. Salvat în meta, ca să fie gata și după o repornire."""
     now = now or time.time()
-    scan(db, packs, now)
+    scan(db, packs, now, fc)
     res = analyze(db, packs, now)
-    prog = progress(db, packs, now)
+    prog = progress(db, packs, now, fc)
     learn = learned(db, packs, now)
     for m in res["modules"]:
         m["progress"] = prog.get(m["id"])
@@ -167,11 +204,28 @@ def analyze(db, packs: dict[str, dict], now: float | None = None) -> dict:
             m["months"] = [dict(month=k, cap=round(statistics.median(v), 1), n=len(v)) for k, v in sorted(months.items())]
             m["spread"] = round(max(recent) - min(recent), 1) if len(recent) > 1 else None
         mods.append(m)
-    return dict(modules=mods, since=since or None, rules=dict(full_cell=FULL_CELL, rest_max=REST_MAX,
+    return dict(modules=mods, since=since or None, rules=dict(full_tail_a=FULL_TAIL_A, rest_max=REST_MAX,
                                                                knee=KNEE_CELL, min_depth=int(MIN_DEPTH * 100)))
 
 
-def progress(db, packs: dict[str, dict], now: float | None = None) -> dict[str, dict]:
+def full_times(rows: list[dict], rated: float | None, cells: int, bulk: float | None = None,
+               fc: dict | None = None) -> list[int]:
+    """Momentele în care modulul era plin (coada încărcării ținută `hold_s`), dintr-un șir de citiri cu `dt`."""
+    fc = fc or full_cfg()
+    out, tail, prev = [], 0.0, None
+    for r in rows:
+        gap = prev is not None and r["ts"] - prev > MAX_GAP
+        prev = r["ts"]
+        volt = r.get("voltage")
+        avg = volt / cells if volt and cells else None
+        tail = tail + min(r.get("dt") or 0, MAX_GAP) if not gap and tail_ok(r.get("current"), volt, avg, rated, bulk, fc) \
+            else 0.0
+        if tail >= fc["hold_s"]:
+            out.append(r["ts"])
+    return out
+
+
+def progress(db, packs: dict[str, dict], now: float | None = None, fc: dict | None = None) -> dict[str, dict]:
     """Pentru modulele fără măsurători: ultima încărcare completă și cât de jos au coborât de atunci (din citirile
     brute, ultimele 14 zile)."""
     now = int(now or time.time())
@@ -181,10 +235,8 @@ def progress(db, packs: dict[str, dict], now: float | None = None) -> dict[str, 
     for dev, p in packs.items():
         mine = sorted((r for r in rows if r["device"] == dev), key=lambda r: r["ts"])
         cells = p.get("cells") or 16
-        last_full = None
-        for r in mine:
-            if (r.get("cell_max") or 0) >= FULL_CELL or ((r.get("soc") or 0) >= FULL_SOC and (r.get("cell_max") or 0) >= 3.40):
-                last_full = r["ts"]
+        fulls = full_times(mine, p.get("rated"), cells, p.get("bulk_v"), fc)
+        last_full = fulls[-1] if fulls else None
         low = None
         if last_full:
             after = [r for r in mine if r["ts"] > last_full and r.get("voltage")]

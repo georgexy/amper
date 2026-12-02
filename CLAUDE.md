@@ -716,6 +716,24 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - RESPINS de utilizator (2026-12-01, „nu am cerut să apară asemenea informații”, 1.0.0-beta.31): tabelul „Cât de bine
   a nimerit” (`accuracy`, `forecast_log`, `fcAccuracy`) și notele cu orientarea / plafonul / baza SOC — scoase.
   Nota „Estimare: …” de dinainte rămâne. Nu le pune la loc și nu adăuga texte explicative în ecrane nesolicitate.
+
+## „Plin” = coada încărcării, toate modulele (1.0.0-beta.31, cerut 2026-12-02)
+- Motiv: 02.12, 3 Seplos „plini” (SOC Amper 100 %) la 11:06–11:09 cu 21–24 A încă intrând: celula max > `FULL_CELL`
+  3,44 V la bulk 55,0 V (= 3,44 V/celulă); la 11:18 încă 9–16 A la 55,09 V (BMS 92/87/77 %) → SOC-ul nopții +~10 %.
+- `capacity.tail_ok(cur, volt, avg, rated, bulk, fc)`: 0 ≤ I ≤ min(`FULL_TAIL_A` 4, 5 % × capacitatea din BMS/config)
+  ȘI (volt ≥ bulk − `FULL_V_MARGIN` 0,4, sau fără bulk media celulelor ≥ `FULL_AVG` 3,40); ținut `FULL_HOLD_S` 600 s
+  fără întrerupere (o citire în afară sau o pauză > `GAP_S` resetează). `full_cfg(cfg)` = pragurile din config
+  `soc_est` (full_tail_a, full_hold_s, full_v_margin, bulk_v). Regula veche (celula ≥ 3,44 V) scoasă peste tot:
+  `soc_est.observe(..., bulk=)` (`tail_since`, pe modul), `capacity.scan_device(..., bulk, fc)` (durata cozii din `dt`),
+  `capacity.full_times`/`progress` (ultima încărcare completă), textul „Cum se măsoară” (`rules.full_tail_a`).
+- Bulk: `Engine.read_bulk()` (maintenance_loop, la oră; Growatt `read_holding([35])` × 0,1, un bloc) → meta
+  `charge_voltage`; `Engine.charge_voltage()` = config `soc_est.bulk_v` sau cea citită; `pack_info()[...]["bulk_v"]`.
+- Migrare: `soc_est` salvează `rule`; starea fără `rule` = `capacity.RULE` → `anchored` False, `full_ts` None („~”).
+  `capacity.scan`: meta `capacity_rule` ≠ `RULE` → `clear_capacity()` (și „test”: și el pornea de la plinul vechi) +
+  `capacity_scan` = 0 → refăcute din tot istoricul. `forecast_bank`: SOC Amper doar cu `anchored`, altfel BMS.
+- Teste: `tests/test_full_tail.py` (20 A cu celula 3,45 V nu e plin; 1 A la 52,6 V nu; 3 A la 54,9 V 10 min da;
+  5 min + nor nu; module separate; 5 % la module mici; config; capacitatea; migrarea; bulk din Growatt).
+  NEVERIFICAT pe Pi: dacă Seplos ajung în coadă (≤ 4 A) la float/absorbție; capacitatea din istoricul real.
   Utilizatorul a respins încărcarea automată în GitHub/Drive: doar descărcare pe telefon.
 - `amper/backup_link.py` (în amper-update, root; `up.backup`, API `/backup`, `/backup/link|form|code|now|unlink`;
   web `/api/backup`, POST `/api/backup/{action}`, link/form/unlink cer `app_password`). `PROVIDERS` (cerut 2026-11-17,
