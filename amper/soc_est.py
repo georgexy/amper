@@ -3,11 +3,12 @@ curent: celulele rămăseseră la 3,30 V, ca la celelalte module).
 
 Două lucruri separate:
 - `ah_out` = Ah ieșiți de la ultima încărcare completă (net: ce intră se scade). Se numără din curentul raportat de BMS
-  la fiecare citire și NU depinde de capacitate. „Plin” = coada încărcării, pe fiecare modul separat (cerut
-  2026-12-02): cel puțin `FULL_HOLD_S` (10 min) fără întrerupere curent între 0 și min(4 A, 5 % din capacitate) și
-  tensiunea modulului ≥ tensiunea de încărcare a invertorului (bulk) − 0,4 V, sau, fără bulk cunoscut, media celulelor
-  ≥ 3,40 V (`capacity.tail_ok`). Nu după celula maximă: la bulk-ul de 55,0 V ea trece de 3,44 V cu 20 A încă intrând
-  (Seplos 77–92 % în BMS au primit 100 %). La plin, `ah_out` = 0.
+  la fiecare citire și NU depinde de capacitate. „Plin” = sfârșitul cozii încărcării, pe fiecare modul separat (cerut
+  2026-12-02): cel puțin `FULL_HOLD_S` (10 min) fără întrerupere curentul netezit între −1 A și min(1 A, 5 % din
+  capacitate) și tensiunea modulului ≥ tensiunea de încărcare a invertorului (bulk) − 0,4 V, sau, fără bulk cunoscut,
+  media celulelor ≥ 3,40 V (`capacity.Tail`). Nu după celula maximă: la bulk-ul de 55,0 V ea trece de 3,44 V cu 20 A
+  încă intrând (Seplos 77–92 % în BMS au primit 100 %); nici la 4 A: Seplos termină cu o coadă lentă sub 4 A.
+  La plin, `ah_out` = 0.
 - capacitatea (Ah): cea învățată de `capacity.learned` (descărcări adânci, testul de capacitate, comparația dintre
   module), altfel cea din BMS / config.
 
@@ -23,7 +24,7 @@ from __future__ import annotations
 import json
 import time
 
-from .capacity import KNEE_CELL, REST_C, REST_MAX, RULE, full_cfg, ocv_soc, tail_ok
+from .capacity import KNEE_CELL, REST_C, REST_MAX, RULE, Tail, full_cfg, ocv_soc
 
 TAIL_C = 0.05            # curent mic: sub 5 % din capacitate (verificarea SOC-ului din BMS la plin)
 GAP_S = 120              # peste atât între citiri, curentul nu se mai adună (lipsă de date)
@@ -42,6 +43,7 @@ class SocEstimator:
         self.clock = clock
         self.fc = fc or full_cfg()                # pragurile pentru „plin” (capacity.full_cfg, din config)
         self.st: dict[str, dict] = {}
+        self.tails: dict[str, Tail] = {}            # sfârșitul încărcării, pe modul (nu se salvează)
         self.caps: dict[str, dict] = {}          # dev → {cap, kind, rel, nights}
         self.saved_at = 0.0
         if db is not None:
@@ -86,12 +88,10 @@ class SocEstimator:
         elif last is not None and now - last > GAP_S:
             s["gap"] = True
         s["last_ts"] = now
-        # plin = coada încărcării, ținută `hold_s` fără întrerupere (SOC-ul BMS-ului poate fi greșit tocmai de aceea)
-        if steady and tail_ok(cur, r.voltage, avg, rated or cap, bulk, self.fc):
-            s["tail_since"] = s.get("tail_since") or now
-        else:
-            s["tail_since"] = None
-        full = s["tail_since"] is not None and now - s["tail_since"] >= self.fc["hold_s"]
+        # plin = sfârșitul cozii încărcării, ținut `hold_s` fără întrerupere (SOC-ul BMS-ului poate fi greșit tocmai
+        # de aceea)
+        tail = self.tails.get(dev) or self.tails.setdefault(dev, Tail(self.fc, gap=GAP_S))
+        full = tail.step(now - last if last is not None else None, cur, r.voltage, avg, rated or cap, bulk)
         if full:
             s.update(ah_out=0.0, anchored=True, full_ts=now, gap=False)
         else:
@@ -163,3 +163,4 @@ class SocEstimator:
 
     def forget(self, dev: str) -> None:
         self.st.pop(dev, None)
+        self.tails.pop(dev, None)

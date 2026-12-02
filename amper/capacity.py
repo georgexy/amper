@@ -3,11 +3,12 @@
 BMS-ul spune cât i s-a scris în setări (ex. 105 Ah), nu cât mai ține bateria. Singura măsurătoare cinstită e o
 descărcare de la plin până aproape de gol, cu curentul adunat pe drum (Ah):
 
-1. Plin (ancora de sus) = coada încărcării (`tail_ok` + `FULL_HOLD_S`, aceeași regulă ca la SOC-ul Amper): cel puțin
-   10 minute la rând curent între 0 și min(4 A, 5 % din capacitate) și tensiunea aproape de cea de încărcare a
-   invertorului (≥ bulk − 0,4 V; fără bulk cunoscut, media celulelor ≥ 3,40 V). Nu după celula maximă: la bulk-ul de
-   55,0 V ea trece de 3,44 V cu 20 A încă intrând (2026-12-02: „plin” la 77–92 % în BMS). Măsurătoarea pornește de la
-   ultimul moment „plin” dinaintea descărcării.
+1. Plin (ancora de sus) = sfârșitul cozii încărcării (`Tail`, aceeași regulă ca la SOC-ul Amper): cel puțin
+   10 minute la rând curentul (netezit) între −1 A și min(1 A, 5 % din capacitate) și tensiunea aproape de cea de
+   încărcare a invertorului (≥ bulk − 0,4 V; fără bulk cunoscut, media celulelor ≥ 3,40 V). Nu după celula maximă: la
+   bulk-ul de 55,0 V ea trece de 3,44 V cu 20 A încă intrând (2026-12-02: „plin” la 77–92 % în BMS). Nici la 4 A: Seplos
+   termină încărcarea cu o coadă lentă sub 4 A (02.12: 2–2,6 A încă intrând la 91–94 % în BMS). Măsurătoarea pornește
+   de la ultimul moment „plin” dinaintea descărcării.
 2. Adunăm Ah scoși minus Ah băgați (încărcările parțiale de pe drum se scad), pe mediile la 5 minute + citirile brute.
    O pauză în date mai mare de `MAX_GAP` strică socoteala → măsurătoarea se abandonează.
 3. Aproape gol (ancora de jos), cu SOC-ul rămas estimat DIN TENSIUNE, nu din BMS:
@@ -24,17 +25,22 @@ descărcarea lui se respinge.
 from __future__ import annotations
 
 import json
+import math
 import statistics
 import time
 
 from .night_report import reports_since
 
-# plin = coada încărcării (cerut 2026-12-02); ajustabile din config, secțiunea `soc_est` (vezi `full_cfg`)
-FULL_TAIL_A = 4.0         # curentul de încărcare sub care modulul e „în coadă” (A); cel mult 5 % din capacitate
+# plin = sfârșitul cozii încărcării (cerut 2026-12-02); ajustabile din config, secțiunea `soc_est` (vezi `full_cfg`).
+# Verificat pe exportul din 18.11–02.12 (3 Seplos, bulk 55,4 V): la plin curentul ajunge la ~0 A în 10–15 minute
+# după ce coboară sub 4 A; în zilele cu coadă lentă (02.12) stă minute bune la 2–3 A.
+FULL_TAIL_A = 1.0         # curentul de încărcare sub care modulul e „plin” (A); cel mult 5 % din capacitate
+FULL_TAIL_NEG = 1.0       # după plin, bateria poate da puțin (consumul casei) cu tensiunea ținută de invertor (A)
+FULL_TAU_S = 60           # curentul se netezește (medie exponențială) ca o citire izolată de 1,1 A să nu rupă coada
 FULL_HOLD_S = 600         # cât trebuie să țină coada, fără întrerupere (s)
 FULL_V_MARGIN = 0.4       # tensiunea modulului ≥ tensiunea de încărcare (bulk) a invertorului − atât (V)
 FULL_AVG = 3.40           # fără bulk cunoscut: media celulelor ≥ atât (V)
-RULE = "tail-2026-12"     # regula după care sunt făcute măsurătorile salvate (alta → se refac din istoric)
+RULE = "tail1-2026-12"    # regula după care sunt făcute măsurătorile salvate (alta → se refac din istoric)
 RULE_META = "capacity_rule"
 KNEE_CELL = 2.95
 REST_MAX = 3.21
@@ -67,15 +73,39 @@ def full_cfg(cfg: dict | None = None) -> dict:
 
 
 def tail_ok(cur, volt, avg, rated, bulk, fc: dict | None = None) -> bool:
-    """O citire din coada încărcării: curent între 0 și min(`FULL_TAIL_A`, 5 % din capacitate) ȘI tensiunea aproape
-    de cea de încărcare (modulul ≥ bulk − marjă; fără bulk, media celulelor ≥ `FULL_AVG`)."""
+    """O citire de la sfârșitul încărcării: curent între −`FULL_TAIL_NEG` și min(`FULL_TAIL_A`, 5 % din capacitate)
+    ȘI tensiunea aproape de cea de încărcare (modulul ≥ bulk − marjă; fără bulk, media celulelor ≥ `FULL_AVG`)."""
     fc = fc or full_cfg()
     lim = min(fc["tail_a"], 0.05 * rated) if rated else fc["tail_a"]
-    if cur is None or not 0 <= cur <= lim:
+    if cur is None or not -FULL_TAIL_NEG <= cur <= lim:
         return False
     if bulk:
         return volt is not None and volt >= bulk - fc["v_margin"]
     return avg is not None and avg >= FULL_AVG
+
+
+class Tail:
+    """Cât timp ține sfârșitul încărcării, pe un modul: curentul netezit (`FULL_TAU_S`) trece prin `tail_ok`; o
+    citire în afară sau o pauză mai mare de `gap` (s) o ia de la capăt. `step` dă True când a ținut `hold_s`."""
+
+    def __init__(self, fc: dict | None = None, gap: float = MAX_GAP):
+        self.fc = fc or full_cfg()
+        self.gap = gap
+        self.ema = None
+        self.held = 0.0
+
+    def reset(self) -> None:
+        self.ema, self.held = None, 0.0
+
+    def step(self, dt, cur, volt, avg, rated, bulk) -> bool:
+        if cur is None:
+            return False
+        if dt is None or dt <= 0 or dt > self.gap or self.ema is None:
+            self.ema, self.held, dt = cur, 0.0, 0.0
+        else:
+            self.ema += (cur - self.ema) * (1 - math.exp(-dt / FULL_TAU_S))
+        self.held = self.held + dt if tail_ok(self.ema, volt, avg, rated, bulk, self.fc) else 0.0
+        return self.held >= self.fc["hold_s"]
 
 
 def scan_device(rows: list[dict], rated: float, cells: int, bulk: float | None = None,
@@ -85,7 +115,7 @@ def scan_device(rows: list[dict], rated: float, cells: int, bulk: float | None =
     out: list[dict] = []
     ep = None                 # descărcarea în curs: {t_full, ah, best, zero, n}
     prev_ts = None
-    tail = 0.0                # de cât timp ține coada încărcării (s)
+    tail = Tail(fc)
 
     def close():
         if ep and ep["best"] and ep["n"] and ep["zero"] / ep["n"] < ZERO_BAD:
@@ -96,10 +126,10 @@ def scan_device(rows: list[dict], rated: float, cells: int, bulk: float | None =
         if cur is None:
             continue
         gap = prev_ts is not None and r["ts"] - prev_ts > MAX_GAP
+        dt = r["ts"] - prev_ts if prev_ts is not None else None
         prev_ts = r["ts"]
         avg = volt / cells if volt and cells else None
-        tail = tail + min(r["dt"], MAX_GAP) if not gap and tail_ok(cur, volt, avg, rated, bulk, fc) else 0.0
-        if tail >= fc["hold_s"]:
+        if tail.step(dt, cur, volt, avg, rated, bulk):
             close()
             ep = dict(t_full=r["ts"], ah=0.0, best=None, zero=0, n=0)
             continue
@@ -212,15 +242,13 @@ def full_times(rows: list[dict], rated: float | None, cells: int, bulk: float | 
                fc: dict | None = None) -> list[int]:
     """Momentele în care modulul era plin (coada încărcării ținută `hold_s`), dintr-un șir de citiri cu `dt`."""
     fc = fc or full_cfg()
-    out, tail, prev = [], 0.0, None
+    out, tail, prev = [], Tail(fc), None
     for r in rows:
-        gap = prev is not None and r["ts"] - prev > MAX_GAP
+        dt = r["ts"] - prev if prev is not None else None
         prev = r["ts"]
         volt = r.get("voltage")
         avg = volt / cells if volt and cells else None
-        tail = tail + min(r.get("dt") or 0, MAX_GAP) if not gap and tail_ok(r.get("current"), volt, avg, rated, bulk, fc) \
-            else 0.0
-        if tail >= fc["hold_s"]:
+        if tail.step(dt, r.get("current"), volt, avg, rated, bulk):
             out.append(r["ts"])
     return out
 

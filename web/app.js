@@ -1281,7 +1281,7 @@ function renderCapacity(r) {
       ${m.months.length > 1 ? `<div class="cap-months">${m.months.map((x) => `<div><span>${esc(new Date(x.month + "-15").toLocaleDateString(LOC, { month: "short", year: "2-digit" }))}</span>
         <i style="width:${Math.max(4, (x.cap / mx) * 100).toFixed(0)}%"></i><b>${num(x.cap, 0)}</b></div>`).join("")}</div>` : ""}${capRel(m)}</div>`;
   }).join("") + capTest(r) + `<p class="note">${esc(tf("Cum se măsoară: de la plin (cel puțin 10 minute cu curent de încărcare sub {0} A și tensiunea aproape de cea de încărcare) se adună curentul scos, până când modulul ajunge aproape de gol, recunoscut după tensiune (sub {1} V pe celulă în repaus sau sub {2} V sub sarcină). Descărcările mai mici de {3} % nu contează: între 20 și 90 % tensiunea LiFePO4 e aproape aceeași, deci de acolo nu se poate spune cât a mai rămas.",
-    num(r.rules.full_tail_a ?? 4, 0), v3(r.rules.rest_max), v3(r.rules.knee), r.rules.min_depth))}</p>` +
+    num(r.rules.full_tail_a ?? 1, 0), v3(r.rules.rest_max), v3(r.rules.knee), r.rules.min_depth))}</p>` +
     (r.at ? `<p class="note">${esc(tf("Calculat de Pi la {0}; se reface singur în fiecare oră.", new Date(r.at * 1000).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })))}</p>` : "");
 }
 

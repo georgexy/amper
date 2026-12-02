@@ -10,11 +10,11 @@ RATED = 105.0
 
 
 def series(true_cap=95.0, start=1_700_000_000, load_a=10.0, end_cell=3.18, rest_end=True, step=300):
-    """Plin (coada încărcării: 3 × 5 min cu 2 A la 54,9 V), apoi descărcare cu `load_a` până la `end_cell` pe celulă
+    """Plin (sfârșitul încărcării: 3 × 5 min cu 0,5 A la 54,9 V), apoi descărcare cu `load_a` până la `end_cell` pe celulă
     (curba simplificată), apoi repaus."""
     rows, t, ah = [], start, 0.0
     for i in range(3):
-        rows.append(dict(ts=t, dt=step, current=2.0, soc=100, voltage=54.9, cell_min=3.42, cell_max=3.45))
+        rows.append(dict(ts=t, dt=step, current=0.5, soc=100, voltage=54.9, cell_min=3.42, cell_max=3.45))
         t += step
     t -= step
     while True:

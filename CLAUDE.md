@@ -720,20 +720,28 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 ## „Plin” = coada încărcării, toate modulele (1.0.0-beta.31, cerut 2026-12-02)
 - Motiv: 02.12, 3 Seplos „plini” (SOC Amper 100 %) la 11:06–11:09 cu 21–24 A încă intrând: celula max > `FULL_CELL`
   3,44 V la bulk 55,0 V (= 3,44 V/celulă); la 11:18 încă 9–16 A la 55,09 V (BMS 92/87/77 %) → SOC-ul nopții +~10 %.
-- `capacity.tail_ok(cur, volt, avg, rated, bulk, fc)`: 0 ≤ I ≤ min(`FULL_TAIL_A` 4, 5 % × capacitatea din BMS/config)
-  ȘI (volt ≥ bulk − `FULL_V_MARGIN` 0,4, sau fără bulk media celulelor ≥ `FULL_AVG` 3,40); ținut `FULL_HOLD_S` 600 s
-  fără întrerupere (o citire în afară sau o pauză > `GAP_S` resetează). `full_cfg(cfg)` = pragurile din config
+- `capacity.tail_ok(cur, volt, avg, rated, bulk, fc)`: −`FULL_TAIL_NEG` 1 ≤ I ≤ min(`FULL_TAIL_A` 1, 5 % × capacitatea
+  din BMS/config) ȘI (volt ≥ bulk − `FULL_V_MARGIN` 0,4, sau fără bulk media celulelor ≥ `FULL_AVG` 3,40).
+  `capacity.Tail` (comun soc_est / scan_device / full_times): curentul netezit exponențial (`FULL_TAU_S` 60 s) trece prin
+  `tail_ok`, ținut `FULL_HOLD_S` 600 s fără întrerupere (o citire netezită în afară sau o pauză > `gap` resetează;
+  soc_est: `GAP_S` 120, capacitatea: `MAX_GAP`). Prima variantă (4 A, fără netezire) RESPINSĂ de utilizator: „Seplos face
+  o încărcare lentă până la 100 %, sub 4 A”. Verificat pe exportul lui (18.11–02.12, 3 Seplos, bulk = float 55,4 V):
+  la 4 A plin cu 10–15 min înainte ca I să ajungă la ~0; pe 02.12 la 91–94 % BMS cu 2–2,6 A încă intrând. Cu 1 A
+  netezit: plin la I ≈ 0,0–0,6 A în toate zilele; 02.12 (exportul se oprește la 11:46, 2,6 A) nu e plin. Citirile brute
+  au vârfuri izolate 1,02–1,72 A și −2,9 A după plin → de aici netezirea și toleranța negativă. `RULE` = „tail1-2026-12”. `full_cfg(cfg)` = pragurile din config
   `soc_est` (full_tail_a, full_hold_s, full_v_margin, bulk_v). Regula veche (celula ≥ 3,44 V) scoasă peste tot:
-  `soc_est.observe(..., bulk=)` (`tail_since`, pe modul), `capacity.scan_device(..., bulk, fc)` (durata cozii din `dt`),
+  `soc_est.observe(..., bulk=)` (`SocEstimator.tails`, pe modul, nesalvat), `capacity.scan_device(..., bulk, fc)` (durata cozii din `dt`),
   `capacity.full_times`/`progress` (ultima încărcare completă), textul „Cum se măsoară” (`rules.full_tail_a`).
 - Bulk: `Engine.read_bulk()` (maintenance_loop, la oră; Growatt `read_holding([35])` × 0,1, un bloc) → meta
   `charge_voltage`; `Engine.charge_voltage()` = config `soc_est.bulk_v` sau cea citită; `pack_info()[...]["bulk_v"]`.
 - Migrare: `soc_est` salvează `rule`; starea fără `rule` = `capacity.RULE` → `anchored` False, `full_ts` None („~”).
   `capacity.scan`: meta `capacity_rule` ≠ `RULE` → `clear_capacity()` (și „test”: și el pornea de la plinul vechi) +
   `capacity_scan` = 0 → refăcute din tot istoricul. `forecast_bank`: SOC Amper doar cu `anchored`, altfel BMS.
-- Teste: `tests/test_full_tail.py` (20 A cu celula 3,45 V nu e plin; 1 A la 52,6 V nu; 3 A la 54,9 V 10 min da;
-  5 min + nor nu; module separate; 5 % la module mici; config; capacitatea; migrarea; bulk din Growatt).
-  NEVERIFICAT pe Pi: dacă Seplos ajung în coadă (≤ 4 A) la float/absorbție; capacitatea din istoricul real.
+- Teste: `tests/test_full_tail.py` (20 A cu celula 3,45 V nu e plin; 1 A la 52,6 V nu; 0,5 A la 55,3 V 10 min da;
+  coada lentă 4 → 2 A (02.12) nu, apoi la ~0 A da; vârfuri izolate nu rup coada; 5 min + nor nu; module separate;
+  limite / 5 % la module mici; config; capacitatea; migrarea; bulk din Growatt).
+  NEVERIFICAT pe Pi: Daly/JK/PACE la sfârșitul încărcării (BMS-uri care nu văd curenții mici sub 1 A?); capacitatea din
+  istoricul real.
   Utilizatorul a respins încărcarea automată în GitHub/Drive: doar descărcare pe telefon.
 - `amper/backup_link.py` (în amper-update, root; `up.backup`, API `/backup`, `/backup/link|form|code|now|unlink`;
   web `/api/backup`, POST `/api/backup/{action}`, link/form/unlink cer `app_password`). `PROVIDERS` (cerut 2026-11-17,

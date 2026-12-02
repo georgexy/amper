@@ -21,8 +21,8 @@ def rd(t, soc, cur, cell, n=16, spread=0.004):
     return PackReading(device_id="d", ts=t, voltage=round(sum(cells), 2), current=cur, soc=soc, cells=cells)
 
 
-def fill(est, dev, t, soc=99.8, cur=1.0, step=20, minutes=11):
-    """Coada încărcării: `minutes` minute cu curent mic și celulele la 3,43 V (fără bulk cunoscut) → plin."""
+def fill(est, dev, t, soc=99.8, cur=0.5, step=20, minutes=13):
+    """Sfârșitul încărcării: `minutes` minute cu curent mic și celulele la 3,43 V (fără bulk cunoscut) → plin."""
     for _ in range(int(minutes * 60 / step) + 1):
         est.observe(dev, rd(t, soc, cur, 3.43), CAP, now=t)
         t += step
