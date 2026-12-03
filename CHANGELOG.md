@@ -2,6 +2,19 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.0.0 — 2026-12-03
+Prima versiune stabilă (aceeași cu 1.0.0-beta.31, testată pe instalația de referință).
+- Bateriile în timp real: SOC-ul și starea fiecărui modul, celulele, temperaturile, MOSFET-urile; SOC calculat și de
+  Amper (din curentul măsurat), separat de cel din BMS. BMS-uri: Daly (cablu și Bluetooth), Seplos V2, JK, PACE/Daren.
+- Invertor: Growatt SPF (cu setări și ceas), Deye, Voltronic/PI30, SRNE/SMG (citire); mai multe invertoare în paralel.
+- Alerte pe telefon (notificări în aplicație, ntfy, Telegram) când un BMS oprește încărcarea sau descărcarea, când un
+  modul nu se mai încarcă, la defecte ale invertorului, la pierderea legăturii; alerte proprii.
+- Istoric, raportul nopții și al bateriilor, capacitatea reală a modulelor, sănătatea celulelor, prognoza producției
+  solare și alerte pentru generator.
+- Teme: Cadrane, Flux, Carduri, Casă 3D; limba română sau engleză.
+- Ghid de configurare, căutare automată a dispozitivelor, WiFi cu hotspot „Amper-Setup”, acces de oriunde, copie de
+  siguranță, export pentru diagnostic, actualizări semnate cu revenire automată.
+
 ## 1.0.0-beta.31 — 2026-12-03
 - Prognoză producție: scoase tabelul „Cât de bine a nimerit” și notele adăugate în 1.0.0-beta.30 (orientarea
   panourilor, plafonul zilnic, de unde pornește încărcarea). Calculul prognozei rămâne cel din 1.0.0-beta.30.

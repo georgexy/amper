@@ -303,8 +303,10 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   manifestul semnat): Pi-urile o instalează SINGURE. Doar pentru reparații care nu pot aștepta, doar stabile testate
   pe beta, și tot doar după „publică”. Dacă după o urgentă vine repede altă versiune, marcheaz-o și pe ea urgentă
   (un Pi offline la momentul urgentei vede doar ultima versiune).
-- Numerotare (stabilit 2026-10-27): după 0.3.0-beta.10 urmează 1.0.0-beta.N; **1.0.0** stabilă (prima pentru
-  cunoscuți, cu imaginea SD) abia după testul complet al imaginii pe un card + Pi de rezervă. 0.3.0 stabilă nu se mai lansează.
+- Numerotare (stabilit 2026-10-27): după 0.3.0-beta.10 urmează 1.0.0-beta.N; 0.3.0 stabilă nu se mai lansează.
+  **1.0.0** stabilă (prima pentru cunoscuți) publicată 2026-12-03 = 1.0.0-beta.31, la cererea utilizatorului FĂRĂ
+  testul imaginii beta.31 pe un card (nu are alt Pi; imaginea a fost testată doar cu o beta din 19.11). Următoarele:
+  1.0.1-beta.N / 1.1.0-beta.N → stabilă după „merge” + „publică”.
 - **NU publica (merge + release) până nu spune explicit „publică”** (cerut 2026-10-27, după ce beta.5 a ieșit prea
   devreme). Lucrul se adună pe ramură; CHANGELOG are secțiunea „— în pregătire” până la publicare.
 - **GREȘEALĂ de evitat (2026-12-01, cerut „să nu se mai întâmple”):** după o repornire a mediului, copia locală era pe
