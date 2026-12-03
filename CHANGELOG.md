@@ -2,7 +2,7 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
-## 1.0.0-beta.31 — în pregătire
+## 1.0.0-beta.31 — 2026-12-03
 - Prognoză producție: scoase tabelul „Cât de bine a nimerit” și notele adăugate în 1.0.0-beta.30 (orientarea
   panourilor, plafonul zilnic, de unde pornește încărcarea). Calculul prognozei rămâne cel din 1.0.0-beta.30.
 - SOC-ul calculat de Amper: un modul e „plin” abia la sfârșitul încărcării — cel puțin 10 minute la rând cu curentul
