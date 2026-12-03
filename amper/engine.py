@@ -19,6 +19,8 @@ CELL_NOMINAL_V = 3.2      # V — celulă LiFePO4
 PACK_NOMINAL_V = 51.2     # V — pachet de 48 V (16 celule) când nu se știe numărul de celule
 
 
+BULK_META = "charge_voltage"         # tensiunea de încărcare (bulk) citită din invertor, V
+
 class DeviceState:
     def __init__(self, cfg: dict, driver):
         self.cfg = cfg
@@ -122,7 +124,13 @@ class Engine:
         from .cell_health import Tracker
         self.cells = Tracker(self.db)            # sănătatea celulelor: momentele utile, analizate săptămânal
         from .soc_est import SocEstimator
-        self.soc = SocEstimator(self.db)         # SOC-ul calculat de Amper (Ah de la plin / capacitatea învățată)
+        from .capacity import full_cfg
+        self.full_cfg = full_cfg(cfg)            # „plin” = coada încărcării (praguri din config, `soc_est`)
+        self.soc = SocEstimator(self.db, fc=self.full_cfg)   # SOC-ul calculat de Amper (Ah de la plin / capacitate)
+        try:
+            self._bulk_v = float(self.db.get_meta(BULK_META) or 0) or None   # bulk-ul citit ultima dată din invertor
+        except ValueError:
+            self._bulk_v = None
         self.soc_source = self.db.get_meta("soc_source") or "amper"     # ce SOC se afișează: amper | bms
         from . import capacity
         self.capacity_report = capacity.cached_report(self.db)     # „Capacitatea reală”, calculată în fundal
@@ -310,7 +318,7 @@ class Engine:
                     except Exception:
                         log.exception("sănătatea celulelor: %s", st.cfg["id"])
                     try:
-                        self.soc.observe(st.cfg["id"], r, self._rated(st))
+                        self.soc.observe(st.cfg["id"], r, self._rated(st), bulk=self.charge_voltage())
                     except Exception:
                         log.exception("SOC calculat: %s", st.cfg["id"])
                 if isinstance(r, InverterReading):
@@ -370,6 +378,33 @@ class Engine:
         self.soc_source = source
         self.db.set_meta("soc_source", source)
 
+    def charge_voltage(self) -> float | None:
+        """Tensiunea de încărcare (bulk) a invertorului, V: din config (`soc_est.bulk_v`), altfel cea citită din
+        invertor (Growatt, registrul de bulk, o dată pe oră). None = necunoscută (atunci „plin” se judecă după celule)."""
+        v = (self.cfg.get("soc_est") or {}).get("bulk_v")
+        return float(v) if v else self._bulk_v
+
+    def read_bulk(self) -> float | None:
+        """Citește bulk-ul din primul invertor Growatt care răspunde (un singur bloc de registre)."""
+        from .drivers import growatt_spf
+        spec = next(d for d in growatt_spf.SETTINGS if d["key"] == "bulk_voltage")
+        for st in self.devices.values():
+            if not isinstance(st.driver, growatt_spf.GrowattSPFDriver):
+                continue
+            try:
+                raw = st.driver.read_holding([spec["reg"]]).get(spec["reg"])
+            except Exception as e:
+                log.warning("tensiunea de încărcare (bulk) nu s-a putut citi: %s", e)
+                continue
+            if raw is not None and spec["min"] <= raw <= spec["max"]:
+                v = round(raw * spec["scale"], 2)
+                if v != self._bulk_v:
+                    log.info("tensiunea de încărcare (bulk) a invertorului: %.1f V", v)
+                    self.db.set_meta(BULK_META, str(v))
+                self._bulk_v = v
+                return v
+        return None
+
     def pack_info(self) -> dict[str, dict]:
         """Modulele legate: nume, capacitatea din config/BMS (Ah) și numărul de celule (capacitatea reală)."""
         out = {}
@@ -378,7 +413,7 @@ class Engine:
                 continue
             rated = st.cfg.get("capacity_ah") or getattr(st.reading, "capacity_ah", None)
             out[k] = dict(name=st.cfg.get("name", k), rated=float(rated) if rated else None,
-                          cells=round(st.nominal_voltage() / CELL_NOMINAL_V))
+                          cells=round(st.nominal_voltage() / CELL_NOMINAL_V), bulk_v=self.charge_voltage())
         return out
 
     def bank(self) -> dict:
@@ -395,7 +430,8 @@ class Engine:
             if d["kind"] != "pack" or not d.get("reading"):
                 continue
             info, bms = d.get("soc_info") or {}, d.get("soc_bms")
-            mine = info.get("soc")
+            # SOC-ul Amper doar după un plin adevărat (coada încărcării); până atunci, cel din BMS
+            mine = info.get("soc") if info.get("anchored") or bms is None else None
             if mine is None:
                 soc = d["reading"].get("soc") if bms is None else bms
             elif info.get("mismatch") and bms is not None:
@@ -473,7 +509,7 @@ class Engine:
         from . import capacity
         async with self._cap_lock:
             try:
-                rep = await asyncio.to_thread(capacity.report, self.db, self.pack_info())
+                rep = await asyncio.to_thread(capacity.report, self.db, self.pack_info(), None, self.full_cfg)
             except Exception:
                 log.exception("eroare la măsurarea capacității")
                 return self.capacity_report
@@ -483,6 +519,10 @@ class Engine:
 
     async def maintenance_loop(self) -> None:
         while True:
+            try:                                      # bulk-ul invertorului, pentru „plin” (o dată pe oră)
+                await asyncio.to_thread(self.read_bulk)
+            except Exception:
+                log.exception("tensiunea de încărcare a invertorului")
             try:
                 await asyncio.to_thread(self.db.rollup, self.cfg["raw_retention_days"])
             except Exception:

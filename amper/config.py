@@ -19,6 +19,9 @@ DEFAULTS = {
     "devices": [],
     # actualizări din GitHub Releases (amper/update.py): stable = doar versiunile finale, beta = și cele de test
     "update": {"repo": "georgexy/amper", "channel": "stable", "check_days": 7},
+    # SOC-ul calculat de Amper: „plin” = coada încărcării (amper/capacity.py, tail_ok); bulk_v = tensiunea de
+    # încărcare a invertorului (gol = citită din invertor)
+    "soc_est": {"full_tail_a": 1.0, "full_hold_s": 600, "full_v_margin": 0.4, "bulk_v": None},
     "alerts": {
         "not_charging_minutes": 10,
         "bank_charging_amps": 5,

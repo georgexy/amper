@@ -21,10 +21,18 @@ def rd(t, soc, cur, cell, n=16, spread=0.004):
     return PackReading(device_id="d", ts=t, voltage=round(sum(cells), 2), current=cur, soc=soc, cells=cells)
 
 
+def fill(est, dev, t, soc=99.8, cur=0.5, step=20, minutes=13):
+    """Sfârșitul încărcării: `minutes` minute cu curent mic și celulele la 3,43 V (fără bulk cunoscut) → plin."""
+    for _ in range(int(minutes * 60 / step) + 1):
+        est.observe(dev, rd(t, soc, cur, 3.43), CAP, now=t)
+        t += step
+    return t - step
+
+
 def test_full_anchor_and_counting():
     est = SocEstimator()
     t = T0
-    est.observe("d", rd(t, 99.8, 1.0, 3.43, spread=0.03), CAP, now=t)        # celula max 3,46 V → plin
+    t = fill(est, "d", t)                                                      # coada încărcării → plin
     assert est.soc("d", CAP) == 100 and est.st["d"]["anchored"]
     for _ in range(360):                                                       # 2 h la −10,5 A = 21 Ah
         t += 20
@@ -37,7 +45,7 @@ def test_bms_soc_falling_without_current_is_flagged_and_ignored():
     """Ca daly3 pe 22.11: SOC-ul BMS-ului scade 99 → 0 cu 0 A; al lui Amper rămâne pe loc."""
     est = SocEstimator()
     t = T0
-    est.observe("d", rd(t, 99.8, 0.5, 3.43, spread=0.03), CAP, now=t)
+    t = fill(est, "d", t, cur=0.5)
     soc_bms = 99.8
     for i in range(int(3 * 3600 / 20)):
         t += 20
@@ -63,7 +71,7 @@ def test_zero_percent_at_3_30_volts_is_impossible():
 def test_data_gap_is_not_counted_and_low_voltage_corrects():
     est = SocEstimator()
     t = T0
-    est.observe("d", rd(t, 99.8, 1.0, 3.43, spread=0.03), CAP, now=t)
+    t = fill(est, "d", t)
     t += 3600                                                                  # o oră fără date
     est.observe("d", rd(t, 90, -20.0, 3.33), CAP, now=t)
     assert est.soc("d", CAP) == 100 and est.info("d", CAP, 90)["gap"]
@@ -75,7 +83,7 @@ def test_data_gap_is_not_counted_and_low_voltage_corrects():
 def test_state_survives_restart(tmp_path):
     db = Database(str(tmp_path / "a.db"))
     est = SocEstimator(db)
-    est.observe("d", rd(T0, 99.8, 1.0, 3.43, spread=0.03), CAP, now=T0)
+    fill(est, "d", T0)
     est.st["d"]["ah_out"] = 30.0
     est.save(force=True)
     again = SocEstimator(db)
@@ -85,7 +93,7 @@ def test_state_survives_restart(tmp_path):
 def test_learned_capacity_is_used():
     est = SocEstimator()
     est.set_caps({"d": {"cap": 84.0, "kind": "measured"}})
-    est.observe("d", rd(T0, 99.8, 1.0, 3.43, spread=0.03), CAP, now=T0)
+    fill(est, "d", T0)
     est.st["d"]["ah_out"] = 42.0
     assert est.soc("d", CAP) == 50.0 and est.info("d", CAP, 60)["cap_kind"] == "measured"
 
@@ -123,7 +131,8 @@ def test_capacity_test_runs_to_the_threshold(tmp_path):
     packs = {"a": dict(name="A", rated=CAP, cells=16), "b": dict(name="B", rated=CAP, cells=16)}
     t = T0
     for d in packs:
-        est.observe(d, rd(t, 100, 1.0, 3.43, spread=0.03), CAP, now=t)
+        end = fill(est, d, t, soc=100)
+    t = end
     with pytest.raises(ValueError, match="Prag"):
         capacity.test_start(db, est, packs, 2.5, now=t)
     st = capacity.test_start(db, est, packs, 3.0, now=t)
@@ -159,10 +168,10 @@ def test_capacity_test_needs_a_full_bank_and_cancels_on_recharge(tmp_path):
     est.observe("a", rd(T0, 60, -2.0, 3.30), CAP, now=T0)
     with pytest.raises(ValueError, match="plină"):
         capacity.test_start(db, est, packs, 3.0, now=T0)
-    est.observe("a", rd(T0 + 10, 100, 1.0, 3.43, spread=0.03), CAP, now=T0 + 10)
-    capacity.test_start(db, est, packs, 3.0, now=T0 + 20)
-    est.observe("a", rd(T0 + 7200, 100, 1.0, 3.43, spread=0.03), CAP, now=T0 + 7200)   # s-a încărcat din nou
-    st = capacity.test_tick(db, est, packs, {"a": rd(T0 + 7200, 100, 1.0, 3.43)}, None, now=T0 + 7200)
+    t = fill(est, "a", T0 + 10, soc=100)
+    capacity.test_start(db, est, packs, 3.0, now=t + 10)
+    t = fill(est, "a", T0 + 7200, soc=100)                                     # s-a încărcat din nou
+    st = capacity.test_tick(db, est, packs, {"a": rd(t, 100, 1.0, 3.43)}, None, now=t)
     assert st["state"] == "cancelled" and "încărcat complet" in st["reason"]
 
 
