@@ -2,14 +2,18 @@
 <html lang="ro">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amper — bateriile și invertorul tău, pe telefon</title>
-<meta name="description" content="Amper rulează pe un Raspberry Pi legat la bateriile și invertorul tău: SOC pe fiecare modul, celule, panouri, consum, istoric și alertă pe telefon când un BMS oprește încărcarea. Gratuit pentru uz personal.">
-<meta property="og:title" content="Amper — bateriile și invertorul tău, pe telefon">
-<meta property="og:description" content="Monitorizare pentru instalații solare off-grid pe Raspberry Pi. Daly, JK, Seplos, Growatt SPF.">
-<meta property="og:image" content="img/flux.webp">
-<meta name="theme-color" content="#0E1A22">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Amper — centrul de comandă al instalației tale solare</title>
+<meta name="description" content="Amper transformă un Raspberry Pi în centrul de comandă al instalației tale solare off-grid: fiecare modul și fiecare celulă în timp real, alertă pe telefon când un BMS oprește încărcarea, rapoarte, prognoză și istoric. Fără abonament, datele rămân la tine.">
+<meta property="og:title" content="Amper — fiecare baterie, fiecare celulă, în timp real">
+<meta property="og:description" content="Centrul de comandă al instalației tale solare off-grid, pe un Raspberry Pi. Daly, JK, Seplos, PACE · Growatt, Deye, Voltronic, SRNE.">
+<meta property="og:image" content="https://georgexy.github.io/amper/img/og.jpg">
+<meta property="og:url" content="https://georgexy.github.io/amper/">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#071014">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face { font-family: "Barlow"; font-weight: 400; font-display: swap;
   src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+2000-206F, U+20AC; }
@@ -25,284 +29,847 @@
   src: url(fonts/barlow-condensed-latin-ext-700-normal.woff2) format("woff2"); unicode-range: U+0100-024F, U+1E00-1EFF; }
 
 :root {
-  --bg: #0E1A22; --panel: #172632; --panel-2: #1D3040; --line: #2A4255;
-  --text: #E7EFF3; --muted: #8FA6B4; --faint: #5E7787;
-  --cell: #63B7E6; --charge: #52C98F; --sun: #F3B840; --load: #C9A6F0; --alarm: #F2564F;
+  --bg: #071014; --bg-2: #0B171E; --panel: #101F28; --panel-2: #152835; --line: rgba(160, 200, 220, .12);
+  --line-2: rgba(160, 200, 220, .2); --text: #EEF4F7; --muted: #9AB0BD; --faint: #66808F;
+  --green: #52C98F; --green-2: #7BE0AE; --sun: #F3B840; --blue: #63B7E6; --violet: #C9A6F0; --red: #F2564F;
+  --r: 22px; --maxw: 1180px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 400 17px/1.55 "Barlow", system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased; }
-a { color: var(--cell); }
-h1, h2, h3 { font-family: "Barlow Condensed", "Barlow", sans-serif; font-weight: 700; line-height: 1.1; margin: 0; }
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+html { scroll-behavior: smooth; scroll-padding-top: 80px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 18px/1.6 "Barlow", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: inherit; }
+h1, h2, h3, .display { font-family: "Barlow Condensed", "Barlow", sans-serif; font-weight: 700; line-height: 1.02;
+  margin: 0; letter-spacing: -.01em; }
+p { margin: 0; }
+.wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+.eyebrow { display: inline-flex; align-items: center; gap: 10px; font: 600 13px/1 "Barlow", sans-serif; letter-spacing: .16em;
+  text-transform: uppercase; color: var(--green-2); }
+.eyebrow::before { content: ""; width: 22px; height: 2px; border-radius: 2px; background: currentColor; }
+.grad { background: linear-gradient(100deg, var(--green-2) 0%, #9FE7C3 35%, var(--sun) 100%); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+.sec { padding: 120px 0; position: relative; }
+.sec-head { max-width: 760px; margin-bottom: 56px; }
+.sec-head.center { margin-left: auto; margin-right: auto; text-align: center; }
+.sec-head h2 { font-size: clamp(40px, 5.6vw, 68px); margin: 18px 0 18px; }
+.sec-head p { color: var(--muted); font-size: 20px; }
 
-header.top { display: flex; align-items: center; gap: 12px; padding: 18px 0; }
-header.top img { width: 34px; height: 34px; }
-header.top b { font: 700 26px "Barlow Condensed", sans-serif; }
-header.top nav { margin-left: auto; display: flex; gap: 22px; }
-header.top nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
-header.top nav a:hover { color: var(--text); }
+/* ---------- nav ---------- */
+.nav { position: fixed; inset: 0 0 auto 0; z-index: 50; transition: background .3s, border-color .3s, backdrop-filter .3s;
+  border-bottom: 1px solid transparent; padding-top: env(safe-area-inset-top); }
+.nav.on { background: rgba(7, 16, 20, .72); backdrop-filter: saturate(160%) blur(18px); -webkit-backdrop-filter: saturate(160%) blur(18px);
+  border-bottom-color: var(--line); }
+.nav .wrap { display: flex; align-items: center; gap: 14px; height: 68px; }
+.brand { display: flex; align-items: center; gap: 11px; text-decoration: none; }
+.brand img { width: 32px; height: 32px; }
+.brand b { font: 700 25px/1 "Barlow Condensed", sans-serif; letter-spacing: .01em; }
+.nav nav { margin-left: auto; display: flex; gap: 30px; }
+.nav nav a { color: var(--muted); text-decoration: none; font-weight: 600; font-size: 15px; transition: color .2s; }
+.nav nav a:hover { color: var(--text); }
+.nav .btn { margin-left: 18px; padding: 10px 18px; font-size: 15px; border-radius: 999px; }
 
-.hero { display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; padding: 40px 0 70px;
-  background: radial-gradient(60% 60% at 75% 40%, #18303F 0%, transparent 70%); }
-.hero h1 { font-size: clamp(42px, 6vw, 68px); }
-.hero h1 em { font-style: normal; color: var(--charge); }
-.hero p.lead { color: var(--muted); font-size: 20px; margin: 18px 0 28px; max-width: 34em; }
-.cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.btn { display: inline-flex; align-items: center; gap: 10px; padding: 15px 24px; border-radius: 14px; font-weight: 600;
-  font-size: 18px; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--panel); }
-.btn.main { background: var(--charge); border-color: var(--charge); color: #0B1A12; }
-.btn.main:hover { filter: brightness(1.08); }
-.btn.off { background: var(--panel-2); border-color: var(--line); color: var(--muted); pointer-events: none; }
-.btn svg { width: 22px; height: 22px; }
-.dlnote { color: var(--faint); font-size: 14px; margin-top: 12px; min-height: 1.4em; }
-.phones { position: relative; height: 560px; }
-.phone { position: absolute; width: 250px; border-radius: 34px; border: 8px solid #22384A; overflow: hidden;
-  box-shadow: 0 30px 60px rgba(0,0,0,.45); background: var(--bg); }
-.phone img { display: block; width: 100%; }
-.phone.a { left: 0; top: 30px; transform: rotate(-4deg); }
-.phone.b { right: 0; top: 0; transform: rotate(3deg); }
+/* ---------- butoane ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 16px 28px; border-radius: 999px;
+  font: 600 17px/1 "Barlow", sans-serif; text-decoration: none; color: var(--text); border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, .03); transition: transform .25s var(--ease), box-shadow .25s, background .25s, filter .25s;
+  white-space: nowrap; }
+.btn:hover { transform: translateY(-2px); background: rgba(255, 255, 255, .06); }
+.btn.main { color: #04140C; border-color: transparent; background: linear-gradient(180deg, #7BE0AE, #43BE83);
+  box-shadow: 0 10px 34px -8px rgba(82, 201, 143, .55), inset 0 1px 0 rgba(255, 255, 255, .45); }
+.btn.main:hover { filter: brightness(1.05); box-shadow: 0 16px 44px -8px rgba(82, 201, 143, .7), inset 0 1px 0 rgba(255, 255, 255, .45); }
+.btn.off { opacity: .55; pointer-events: none; box-shadow: none; }
+.btn svg { width: 20px; height: 20px; flex: none; }
+.dlnote { color: var(--faint); font-size: 14px; margin-top: 16px; min-height: 1.5em; }
+.dlbeta { color: var(--faint); font-size: 14px; margin-top: 4px; }
+.dlbeta a { color: var(--muted); text-underline-offset: 3px; }
 
-section { padding: 64px 0; border-top: 1px solid #16242E; }
-section > .wrap > h2 { font-size: clamp(32px, 4vw, 44px); margin-bottom: 10px; }
-section > .wrap > p.sub { color: var(--muted); margin: 0 0 34px; max-width: 40em; }
+/* ---------- hero ---------- */
+.hero { position: relative; padding: 150px 0 40px; overflow: hidden; isolation: isolate; }
+.hero::before { content: ""; position: absolute; inset: 0; z-index: -2;
+  background:
+    radial-gradient(50% 45% at 72% 38%, rgba(82, 201, 143, .22), transparent 70%),
+    radial-gradient(40% 40% at 20% 10%, rgba(99, 183, 230, .16), transparent 70%),
+    radial-gradient(35% 35% at 90% 85%, rgba(243, 184, 64, .10), transparent 70%); }
+.hero::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .5;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 64px 64px; mask-image: radial-gradient(70% 60% at 50% 30%, #000 20%, transparent 75%);
+  -webkit-mask-image: radial-gradient(70% 60% at 50% 30%, #000 20%, transparent 75%); }
+.hero-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
+.hero h1 { font-size: clamp(54px, 7.6vw, 104px); margin: 22px 0 26px; }
+.hero h1 span { display: block; }
+.hero .lead { color: var(--muted); font-size: clamp(18px, 1.6vw, 21px); max-width: 33em; }
+.hero .cta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 36px; }
+.chips { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 30px; color: var(--muted); font-size: 15px; }
+.chips span { display: inline-flex; align-items: center; gap: 8px; }
+.chips svg { width: 17px; height: 17px; color: var(--green); }
 
-.feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.feat { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
-.feat .ic { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 14px;
-  background: var(--panel-2); }
-.feat .ic svg { width: 24px; height: 24px; }
-.feat h3 { font-size: 24px; margin-bottom: 6px; }
-.feat p { margin: 0; color: var(--muted); font-size: 16px; }
+.stage { position: relative; height: 680px; perspective: 1600px; }
+.halo { position: absolute; left: 50%; top: 50%; width: 520px; height: 520px; translate: -50% -50%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(82, 201, 143, .38), rgba(82, 201, 143, 0) 65%); filter: blur(20px);
+  animation: breathe 6s ease-in-out infinite; }
+.ring { position: absolute; left: 50%; top: 50%; border-radius: 50%; border: 1px solid rgba(123, 224, 174, .18); translate: -50% -50%; }
+.ring.r1 { width: 560px; height: 560px; } .ring.r2 { width: 720px; height: 720px; border-color: rgba(123, 224, 174, .09); }
+@keyframes breathe { 50% { opacity: .65; scale: 1.08; } }
 
-.gallery { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 12px; scroll-snap-type: x mandatory; }
-.gallery figure { margin: 0; flex: 0 0 220px; scroll-snap-align: start; }
-.gallery img { width: 100%; border-radius: 22px; border: 6px solid #22384A; display: block; }
-.gallery figcaption { color: var(--muted); font-size: 15px; text-align: center; margin-top: 8px; }
+/* telefonul */
+.phone { --w: 290px; position: absolute; width: var(--w); aspect-ratio: 390 / 844; border-radius: calc(var(--w) * .155);
+  padding: calc(var(--w) * .035); background: linear-gradient(145deg, #3A4B57, #10181E 45%, #2A3843);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .08) inset, 0 50px 100px -20px rgba(0, 0, 0, .8), 0 30px 60px -30px rgba(0, 0, 0, .9); }
+.phone::after { content: ""; position: absolute; top: calc(var(--w) * .058); left: 50%; translate: -50% 0; width: 30%;
+  height: calc(var(--w) * .085); border-radius: 999px; background: #000; }
+.phone .scr { width: 100%; height: 100%; border-radius: calc(var(--w) * .125); overflow: hidden; background: #0E1A22; position: relative; }
+.phone .scr img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.phone .scr::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(125deg, rgba(255, 255, 255, .09), transparent 32%); }
+.stage .phone.c { left: 50%; top: 20px; translate: -50% 0; z-index: 3; --w: 300px; }
+.stage .phone.l { left: 50%; top: 90px; translate: -118% 0; --w: 250px; transform: rotateY(18deg) rotateZ(-3deg); z-index: 2;
+  filter: brightness(.72); }
+.stage .phone.r { left: 50%; top: 90px; translate: 18% 0; --w: 250px; transform: rotateY(-18deg) rotateZ(3deg); z-index: 2;
+  filter: brightness(.72); }
+.float { animation: float 7s ease-in-out infinite; }
+@keyframes float { 50% { margin-top: -12px; } }
 
-.hw { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-.hw .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
-.hw h3 { font-size: 22px; margin-bottom: 10px; }
-.hw ul { margin: 0; padding-left: 20px; color: var(--muted); }
-.hw li { margin: 4px 0; }
-.hw li b { color: var(--text); font-weight: 600; }
-.tag { display: inline-block; font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--panel-2);
-  color: var(--faint); margin-left: 4px; vertical-align: 1px; }
+/* ---------- cifre ---------- */
+.stats { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(255,255,255,.015), transparent); }
+.stats .wrap { display: grid; grid-template-columns: repeat(4, 1fr); }
+.stat { padding: 40px 24px; text-align: center; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat b { display: block; font: 700 clamp(44px, 5vw, 64px)/1 "Barlow Condensed", sans-serif; }
+.stat span { display: block; color: var(--muted); font-size: 15px; margin-top: 10px; }
 
-.steps { counter-reset: s; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; list-style: none;
-  padding: 0; margin: 0; }
-.steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
-.steps li::before { content: counter(s); display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
-  background: var(--cell); color: #0B1A22; font: 700 22px "Barlow Condensed", sans-serif; margin-bottom: 12px; }
-.steps h3 { font-size: 22px; margin-bottom: 6px; }
-.steps p { margin: 0; color: var(--muted); font-size: 16px; }
+/* ---------- povestea ---------- */
+.story { display: grid; grid-template-columns: 1fr 1fr; gap: 70px; align-items: center; }
+.story h2 { font-size: clamp(40px, 5vw, 62px); margin: 18px 0 24px; }
+.story p { color: var(--muted); font-size: 19px; }
+.story p + p { margin-top: 16px; }
+.story p strong { color: var(--text); font-weight: 600; }
+.lock { position: relative; border-radius: 34px; padding: 34px 26px 40px; overflow: hidden; isolation: isolate;
+  background: radial-gradient(80% 60% at 30% 0%, #23465A, transparent 70%), radial-gradient(70% 70% at 100% 100%, #3A2340, transparent 70%), #0D1820;
+  border: 1px solid var(--line); box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .8); }
+.lock .time { text-align: center; font: 700 76px/1 "Barlow Condensed", sans-serif; color: rgba(255, 255, 255, .92); }
+.lock .date { text-align: center; color: rgba(255, 255, 255, .7); font-size: 16px; margin: 6px 0 28px; }
+.notif { display: grid; grid-template-columns: 40px 1fr; gap: 12px; padding: 14px 16px; border-radius: 20px;
+  background: rgba(30, 44, 54, .78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, .07); }
+.notif + .notif { margin-top: 10px; }
+.notif img { width: 40px; height: 40px; border-radius: 10px; }
+.notif .h { display: flex; justify-content: space-between; font-size: 14px; color: rgba(255, 255, 255, .62); }
+.notif .h b { color: var(--text); font-weight: 600; }
+.notif p { font-size: 15.5px; line-height: 1.4; margin-top: 2px; color: var(--text); }
+.notif.hot { border-color: rgba(242, 86, 79, .45); box-shadow: 0 0 0 4px rgba(242, 86, 79, .08); }
+.alist { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 12px; }
+.alist li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; color: var(--muted); font-size: 17px; }
+.alist svg { width: 22px; height: 22px; margin-top: 3px; }
 
-.final { text-align: center; }
-.final .cta { justify-content: center; }
-.final .dlnote { text-align: center; }
-.dlbeta { color: var(--faint); font-size: 14px; margin-top: 6px; }
-.dlbeta a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.final .dlbeta { text-align: center; }
+/* ---------- funcții (bento) ---------- */
+.bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+.tile { position: relative; grid-column: span 2; border-radius: var(--r); padding: 30px; overflow: hidden; isolation: isolate;
+  background: linear-gradient(180deg, var(--panel), var(--bg-2)); border: 1px solid var(--line);
+  transition: border-color .3s, transform .4s var(--ease); }
+.tile:hover { border-color: var(--line-2); transform: translateY(-3px); }
+.tile::before { content: ""; position: absolute; inset: -1px; z-index: -1; opacity: .9;
+  background: radial-gradient(60% 50% at 0% 0%, var(--glow, rgba(82, 201, 143, .12)), transparent 70%); }
+.tile.w3 { grid-column: span 3; } .tile.w4 { grid-column: span 4; }
+.tile .ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; margin-bottom: 20px;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }
+.tile .ic svg { width: 24px; height: 24px; }
+.tile h3 { font-size: 30px; margin-bottom: 10px; }
+.tile p { color: var(--muted); font-size: 16.5px; }
+.tile.shot { display: grid; grid-template-columns: 1fr 230px; gap: 26px; padding-bottom: 0; }
+.tile.shot .txt { padding-bottom: 30px; }
+.tile.shot .pic { align-self: end; border-radius: 28px 28px 0 0; overflow: hidden; border: 6px solid #22323D; border-bottom: 0;
+  box-shadow: 0 -10px 40px -10px rgba(0, 0, 0, .6); max-height: 380px; }
+.tile.shot .pic img { width: 100%; }
+.tile .pts { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 7px; }
+.tile .pts li { position: relative; padding-left: 20px; color: var(--muted); font-size: 15.5px; }
+.tile .pts li::before { content: ""; position: absolute; left: 0; top: .62em; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--dot, var(--green)); }
 
-footer { border-top: 1px solid #16242E; padding: 30px 0 50px; color: var(--faint); font-size: 15px; }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 28px; justify-content: space-between; }
-footer a { color: var(--muted); }
+/* ---------- teme ---------- */
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: center; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 30px 0 26px; }
+.tabs button { font: 600 16px/1 "Barlow", sans-serif; color: var(--muted); background: transparent; border: 1px solid var(--line);
+  border-radius: 999px; padding: 12px 20px; cursor: pointer; transition: all .25s; }
+.tabs button:hover { color: var(--text); border-color: var(--line-2); }
+.tabs button[aria-selected="true"] { color: #04140C; background: var(--green); border-color: var(--green); }
+.tdesc { min-height: 120px; }
+.tdesc h3 { font-size: 34px; margin-bottom: 10px; }
+.tdesc p { color: var(--muted); font-size: 18px; }
+#teme { overflow: hidden; }
+.tstage { position: relative; height: 720px; }
+.tstage .halo { width: 460px; height: 460px; background: radial-gradient(circle, var(--th, rgba(82, 201, 143, .35)), transparent 65%);
+  transition: background .6s; }
+.tstage .phone { left: 50%; top: 10px; translate: -50% 0; --w: 330px; }
+.tstage .phone .scr img { position: absolute; inset: 0; opacity: 0; transition: opacity .6s var(--ease), scale .8s var(--ease); scale: 1.03; }
+.tstage .phone .scr img.on { opacity: 1; scale: 1; }
 
-@media (max-width: 860px) {
-  .hero { grid-template-columns: 1fr; padding-top: 16px; }
-  .phones { height: 430px; max-width: 400px; width: 100%; margin: 0 auto; }
-  .phone { width: 190px; border-radius: 26px; border-width: 6px; }
-  .feats, .hw { grid-template-columns: 1fr; }
-  .steps { grid-template-columns: 1fr 1fr; }
-  header.top nav { display: none; }
+/* ---------- casa 3D ---------- */
+.house { position: relative; padding: 110px 0 0; }
+.house .wrap { text-align: center; }
+.house h2 { font-size: clamp(44px, 6vw, 80px); margin: 16px 0 18px; }
+.house p { color: var(--muted); font-size: 20px; max-width: 36em; margin: 0 auto; }
+.house .scene { position: relative; margin-top: 20px; height: clamp(420px, 56vw, 820px); overflow: hidden; }
+.house .scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 45%;
+  scale: 1.08; transition: scale 1.6s var(--ease);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 78%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 78%, transparent 100%); }
+.house.in .scene img { scale: 1; }
+.wx { justify-content: center; }
+.wx { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.wx span { padding: 8px 16px; border-radius: 999px; background: rgba(7, 16, 20, .6); border: 1px solid var(--line-2);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 15px; }
+
+/* ---------- cum funcționează ---------- */
+.flow { display: grid; grid-template-columns: 1fr auto 1.15fr auto 1fr; align-items: center; gap: 0; }
+.node { border-radius: var(--r); padding: 30px; background: linear-gradient(180deg, var(--panel), var(--bg-2)); border: 1px solid var(--line);
+  text-align: center; }
+.node.pi { border-color: rgba(82, 201, 143, .45); box-shadow: 0 0 0 6px rgba(82, 201, 143, .05), 0 30px 70px -30px rgba(82, 201, 143, .4); }
+.node .ic { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 18px; display: grid; place-items: center;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }
+.node .ic svg { width: 32px; height: 32px; }
+.node h3 { font-size: 28px; margin-bottom: 8px; }
+.node p { color: var(--muted); font-size: 16px; }
+.node ul { list-style: none; padding: 0; margin: 14px 0 0; color: var(--muted); font-size: 15px; display: grid; gap: 4px; }
+.wire { width: 100px; height: 2px; position: relative; background: linear-gradient(90deg, rgba(123, 224, 174, .15), rgba(123, 224, 174, .5), rgba(123, 224, 174, .15)); }
+.wire::after { content: ""; position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--green-2);
+  box-shadow: 0 0 12px var(--green); animation: run 2.2s linear infinite; }
+.wire small { position: absolute; top: 12px; left: 50%; translate: -50% 0; width: 96px; text-align: center; line-height: 1.35; font-size: 12.5px; color: var(--faint); }
+@keyframes run { from { left: 0; } to { left: calc(100% - 8px); } }
+
+/* ---------- compatibil ---------- */
+.compat { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.cbox { border-radius: var(--r); padding: 32px; background: linear-gradient(180deg, var(--panel), var(--bg-2)); border: 1px solid var(--line); }
+.cbox h3 { font-size: 30px; margin-bottom: 20px; display: flex; align-items: center; gap: 12px; }
+.cbox h3 svg { width: 26px; height: 26px; }
+.dev { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; padding: 16px 0; border-top: 1px solid var(--line); }
+.dev b { font: 700 24px/1.1 "Barlow Condensed", sans-serif; }
+.dev span { color: var(--muted); font-size: 15px; grid-column: 1; }
+.dev em { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-style: normal; font-size: 12.5px; font-weight: 600;
+  letter-spacing: .04em; padding: 5px 10px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--faint);
+  border: 1px solid var(--line); }
+.dev em.ok { color: var(--green-2); background: rgba(82, 201, 143, .1); border-color: rgba(82, 201, 143, .3); }
+.need { margin-top: 18px; grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+.need div { border-radius: 18px; padding: 22px; border: 1px dashed var(--line-2); }
+.need b { display: block; font-weight: 600; margin-bottom: 4px; }
+.need span { color: var(--muted); font-size: 15px; }
+
+/* ---------- siguranță ---------- */
+.safe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line);
+  border-radius: var(--r); overflow: hidden; }
+.safe > div { background: var(--bg); padding: 34px 30px; transition: background .3s; }
+.safe > div:hover { background: var(--bg-2); }
+.safe svg { width: 28px; height: 28px; margin-bottom: 18px; }
+.safe h3 { font-size: 26px; margin-bottom: 8px; }
+.safe p { color: var(--muted); font-size: 16px; }
+
+/* ---------- instalare ---------- */
+.steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; counter-reset: s; position: relative; }
+.steps li { counter-increment: s; position: relative; padding: 30px 26px; border-radius: var(--r); border: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--panel), var(--bg-2)); }
+.steps li::before { content: "0" counter(s); display: block; font: 700 56px/1 "Barlow Condensed", sans-serif; margin-bottom: 18px;
+  background: linear-gradient(180deg, var(--green-2), rgba(82, 201, 143, .15)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.steps h3 { font-size: 26px; margin-bottom: 8px; }
+.steps p { color: var(--muted); font-size: 16px; }
+.steps a { color: var(--green-2); text-underline-offset: 3px; }
+
+/* ---------- ediții ---------- */
+.plans { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; max-width: 1000px; margin: 0 auto; }
+.plan { position: relative; display: flex; flex-direction: column; border-radius: 28px; padding: 40px 36px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--panel), var(--bg-2)); }
+.plan.pro { border-color: transparent; background:
+  linear-gradient(180deg, #13261F, #0B1712) padding-box,
+  linear-gradient(140deg, var(--green-2), rgba(243, 184, 64, .8) 50%, rgba(82, 201, 143, .2)) border-box;
+  border: 1.5px solid transparent; box-shadow: 0 40px 100px -40px rgba(82, 201, 143, .45); }
+.plan .badge { position: absolute; top: -14px; right: 28px; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  letter-spacing: .06em; text-transform: uppercase; color: #1A1203; background: linear-gradient(180deg, #FFD37A, var(--sun)); }
+.plan h3 { font-size: 42px; }
+.plan h3 small { font: 600 15px "Barlow", sans-serif; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.plan .price { margin: 16px 0 6px; font: 700 48px/1 "Barlow Condensed", sans-serif; }
+.plan .price small { display: block; font: 400 15px/1.4 "Barlow", sans-serif; color: var(--muted); margin-top: 8px; }
+.plan .for { color: var(--muted); font-size: 16px; min-height: 3.2em; }
+.plan .for { margin-top: 14px; }
+.plan ul { list-style: none; padding: 0; margin: 22px 0 30px; display: grid; gap: 11px; }
+.plan li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; font-size: 16.5px; }
+.plan li svg { width: 20px; height: 20px; margin-top: 3px; color: var(--green); }
+.plan.pro li svg { color: var(--sun); }
+.plan li.dim { color: var(--muted); }
+.plan .btn { width: 100%; margin-top: auto; white-space: normal; text-align: center; }
+.plan .fine { color: var(--faint); font-size: 14px; margin-top: 14px; text-align: center; }
+
+/* ---------- întrebări ---------- */
+.faq { max-width: 860px; margin: 0 auto; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { list-style: none; cursor: pointer; padding: 26px 44px 26px 0; position: relative; font: 600 20px/1.35 "Barlow", sans-serif; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ""; position: absolute; right: 6px; top: 50%; width: 12px; height: 12px; margin-top: -9px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); rotate: 45deg; transition: rotate .3s var(--ease), margin .3s; }
+.faq details[open] summary::after { rotate: 225deg; margin-top: -3px; }
+.faq details p { color: var(--muted); padding: 0 40px 26px 0; font-size: 17px; }
+
+/* ---------- final ---------- */
+.final { text-align: center; overflow: hidden; isolation: isolate; }
+.final::before { content: ""; position: absolute; left: 50%; top: 60%; width: 900px; height: 600px; translate: -50% -50%; z-index: -1;
+  background: radial-gradient(closest-side, rgba(82, 201, 143, .22), transparent); }
+.final img.logo { width: 92px; height: 92px; margin: 0 auto 30px; filter: drop-shadow(0 20px 40px rgba(82, 201, 143, .35)); }
+.final h2 { font-size: clamp(48px, 7vw, 96px); }
+.final p.sub { color: var(--muted); font-size: 20px; margin: 22px auto 38px; max-width: 34em; }
+.final .cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; }
+
+footer { border-top: 1px solid var(--line); padding: 40px 0 calc(50px + env(safe-area-inset-bottom)); color: var(--faint); font-size: 14.5px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 30px; justify-content: space-between; align-items: center; }
+footer .brand b { font-size: 21px; color: var(--text); }
+footer .brand img { width: 26px; height: 26px; }
+
+/* ---------- apariție la derulare ---------- */
+.rv { opacity: 0; translate: 0 34px; transition: opacity .9s var(--ease), translate .9s var(--ease); transition-delay: var(--d, 0s); }
+.rv.in { opacity: 1; translate: 0 0; }
+.no-js .rv { opacity: 1; translate: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .rv { opacity: 1; translate: none; }
 }
-@media (max-width: 520px) {
-  .steps { grid-template-columns: 1fr; }
-  .btn { width: 100%; justify-content: center; }
-  .gallery figure { flex-basis: 70%; }
+
+/* ---------- ecrane mici ---------- */
+@media (max-width: 1040px) {
+  .nav nav { display: none; }
+  .hero-grid, .story, .themes { grid-template-columns: 1fr; }
+  .hero { padding-top: 120px; text-align: center; }
+  .hero .lead { margin: 0 auto; }
+  .hero .cta, .chips { justify-content: center; }
+  .stage { height: 600px; margin-top: 10px; }
+  .bento { grid-template-columns: repeat(2, 1fr); }
+  .tile, .tile.w3, .tile.w4 { grid-column: span 2; }
+  .tile.half { grid-column: span 1; }
+  .flow { grid-template-columns: 1fr; gap: 0; max-width: 520px; margin: 0 auto; }
+  .wire { width: 2px; height: 70px; margin: 0 auto; background: linear-gradient(180deg, rgba(123,224,174,.15), rgba(123,224,174,.5), rgba(123,224,174,.15)); }
+  .wire::after { left: -3px !important; animation-name: rund; }
+  .wire small { top: 50%; left: 18px; translate: 0 -50%; width: auto; white-space: nowrap; text-align: left; }
+  @keyframes rund { from { top: 0; } to { top: calc(100% - 8px); } }
+  .compat { grid-template-columns: 1fr; }
+  .need { grid-template-columns: 1fr 1fr; }
+  .safe { grid-template-columns: 1fr 1fr; }
+  .steps { grid-template-columns: 1fr 1fr; }
+  .tstage { height: 640px; }
+  .tstage .phone { --w: 290px; }
+  .themes .tabs { justify-content: flex-start; }
+}
+@media (max-width: 680px) {
+  body { font-size: 17px; }
+  .sec { padding: 84px 0; }
+  .sec-head { margin-bottom: 40px; }
+  .sec-head p, .story p, .house p, .final p.sub { font-size: 18px; }
+  .wrap { padding: 0 20px; }
+  .nav .btn { display: none; }
+  .stage { height: 470px; }
+  .stage .phone.c { --w: 220px; }
+  .stage .phone.l, .stage .phone.r { --w: 180px; top: 70px; }
+  .stage .phone.l { translate: -112% 0; } .stage .phone.r { translate: 12% 0; }
+  .ring.r1 { width: 400px; height: 400px; } .ring.r2 { width: 520px; height: 520px; }
+  .halo { width: 360px; height: 360px; }
+  .stats .wrap { grid-template-columns: 1fr 1fr; }
+  .stat:nth-child(3) { border-left: 0; }
+  .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .stat { padding: 30px 12px; }
+  .tile.half { grid-column: span 2; }
+  .tile.shot { grid-template-columns: 1fr; }
+  .tile.shot .pic { width: 230px; margin: 0 auto; }
+  .tile { padding: 26px 22px; }
+  .tile.shot { padding-bottom: 0; }
+  .lock .time { font-size: 64px; }
+  .house { padding-top: 84px; }
+  .house .scene { height: 440px; }
+  .house .scene img { object-position: 50% 45%; }
+  .need, .safe, .steps, .plans { grid-template-columns: 1fr; }
+  .plan { padding: 36px 26px; }
+  .tstage { height: 540px; }
+  .tstage .phone { --w: 240px; }
+  .tstage .halo { width: 340px; height: 340px; }
+  .cbox { padding: 26px 22px; }
+  .hero .cta .btn, .final .cta .btn { width: 100%; }
+  .faq summary { font-size: 18px; }
 }
 </style>
 </head>
-<body>
+<body class="no-js">
 
-<div class="wrap">
-  <header class="top">
-    <img src="img/icon.svg" alt="">
-    <b>Amper</b>
-    <nav>
-      <a href="#ce-face">Ce face</a>
-      <a href="#compatibil">Ce merge</a>
-      <a href="#instalare">Instalare</a>
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Amper, începutul paginii"><img src="img/icon.svg" alt=""><b>Amper</b></a>
+    <nav aria-label="Secțiuni">
+      <a href="#functii">Funcții</a>
+      <a href="#teme">Teme</a>
+      <a href="#compatibil">Compatibil</a>
+      <a href="#editii">Ediții</a>
+      <a href="#intrebari">Întrebări</a>
     </nav>
-  </header>
+    <a class="btn main" href="#descarca">Descarcă</a>
+  </div>
+</header>
 
-  <div class="hero">
+<main id="top">
+
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <div class="wrap hero-grid">
     <div>
-      <h1>Bateriile și invertorul tău, <em>pe telefon</em>.</h1>
-      <p class="lead">Amper rulează pe un Raspberry Pi legat la bateriile și invertorul instalației tale solare.
-        Vezi în timp real fiecare modul și fiecare celulă, și afli pe telefon imediat ce ceva nu e în regulă,
-        de exemplu când un BMS oprește încărcarea fără să semnaleze.</p>
-      <div class="cta">
-        <a class="btn main dl off" href="#instalare">
+      <span class="eyebrow rv">Pentru instalații solare off-grid</span>
+      <h1 class="rv" style="--d:.08s"><span>Fiecare baterie.</span><span>Fiecare celulă.</span><span class="grad">În timp real.</span></h1>
+      <p class="lead rv" style="--d:.16s">Amper transformă un Raspberry Pi în centrul de comandă al instalației tale solare. Vezi
+        fiecare modul și fiecare celulă, înțelegi unde se duce energia și afli pe telefon, imediat, când un BMS oprește
+        încărcarea fără să-ți spună.</p>
+      <div class="cta rv" style="--d:.24s">
+        <a class="btn main dl off" href="#descarca">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>
-          <span>Descarcă imaginea SD</span></a>
-        <a class="btn" href="#instalare">Cum se instalează</a>
+          <span>Descarcă Amper</span></a>
+        <a class="btn" href="#functii">Descoperă funcțiile</a>
       </div>
-      <div class="dlnote"></div>
-      <div class="dlbeta" hidden></div>
+      <div class="chips rv" style="--d:.32s">
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Fără abonament</span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Datele rămân la tine</span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Instalare fără comenzi</span>
+      </div>
     </div>
-    <div class="phones" aria-hidden="true">
-      <div class="phone a"><img src="img/acasa.webp" alt=""></div>
-      <div class="phone b"><img src="img/flux.webp" alt=""></div>
+    <div class="stage rv" style="--d:.2s" aria-hidden="true">
+      <div class="ring r2"></div><div class="ring r1"></div><div class="halo"></div>
+      <div class="phone l"><div class="scr"><img src="img/cadrane.webp" alt="" width="780" height="1688"></div></div>
+      <div class="phone r"><div class="scr"><img src="img/casa.webp" alt="" width="780" height="1688"></div></div>
+      <div class="phone c float"><div class="scr"><img src="img/flux.webp" alt="" width="780" height="1688" fetchpriority="high"></div></div>
     </div>
   </div>
-</div>
+</section>
 
-<section id="ce-face">
+<!-- ================= CIFRE ================= -->
+<section class="stats" aria-label="Pe scurt">
   <div class="wrap">
-    <h2>Ce face</h2>
-    <p class="sub">Tot ce îți trebuie ca să știi ce fac bateriile, fără abonament și fără server străin: datele stau la
-      tine, pe Pi.</p>
-    <div class="feats">
-      <div class="feat">
-        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M10 2h4M9 10h6M9 14h6"/></svg></div>
-        <h3>Fiecare modul, fiecare celulă</h3>
-        <p>SOC-ul total și al fiecărui modul, curent, tensiune, temperaturi, cicluri, starea MOSFET-urilor și toate cele
-          16 celule, în timp real.</p>
+    <div class="stat rv"><b class="grad">2 s</b><span>o citire nouă de la fiecare aparat</span></div>
+    <div class="stat rv" style="--d:.08s"><b>8</b><span>familii de BMS-uri și invertoare</span></div>
+    <div class="stat rv" style="--d:.16s"><b>0 lei</b><span>abonament, pentru totdeauna</span></div>
+    <div class="stat rv" style="--d:.24s"><b>100%</b><span>local: datele stau pe Pi-ul tău</span></div>
+  </div>
+</section>
+
+<!-- ================= POVESTEA ================= -->
+<section class="sec" id="alerte">
+  <div class="wrap story">
+    <div>
+      <span class="eyebrow rv">De ce există Amper</span>
+      <h2 class="rv" style="--d:.06s">Un BMS care se oprește în tăcere te poate lăsa <span class="grad">în întuneric</span>.</h2>
+      <p class="rv" style="--d:.12s">Amper a pornit dintr-o seară fără curent: BMS-ul unui modul oprise încărcarea, iar nimic
+        nu a semnalat asta. Banca s-a golit pe nesimțite.</p>
+      <p class="rv" style="--d:.18s">De atunci, regula e simplă: <strong>dacă un modul nu se încarcă în timp ce restul băncii se
+        încarcă, afli pe loc.</strong> La fel pentru tot ce contează.</p>
+      <ul class="alist rv" style="--d:.24s">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="#F2564F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>BMS-ul oprește încărcarea sau descărcarea, sau intră în protecție</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="#F3B840" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Invertorul raportează un defect sau un avertisment</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01"/></svg>Se pierde legătura cu un aparat sau Pi-ul repornește după o pană</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="#C9A6F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Alertele tale, de exemplu „bateria sub 30%” sau „celulă peste 3,55 V”</li>
+      </ul>
+    </div>
+    <div class="lock rv" style="--d:.1s" aria-label="Exemplu de notificări pe ecranul blocat al telefonului">
+      <div class="time">21:47</div>
+      <div class="date">marți, 3 decembrie</div>
+      <div class="notif hot"><img src="img/icon.svg" alt=""><div><div class="h"><b>Amper</b><span>acum</span></div>
+        <p>🔴 Daly 2 NU se încarcă în timp ce restul băncii se încarcă</p></div></div>
+      <div class="notif"><img src="img/icon.svg" alt=""><div><div class="h"><b>Amper</b><span>acum 2 min</span></div>
+        <p>Daly 2: BMS-ul a OPRIT încărcarea</p></div></div>
+      <div class="notif"><img src="img/icon.svg" alt=""><div><div class="h"><b>Amper</b><span>07:05</span></div>
+        <p>🌙 Noaptea a trecut fără probleme. Totul arată bine.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FUNCȚII ================= -->
+<section class="sec" id="functii" style="padding-top: 40px">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow rv">Funcții</span>
+      <h2 class="rv" style="--d:.06s">Tot ce face banca ta. <span class="grad">Explicat.</span></h2>
+      <p class="rv" style="--d:.12s">Nu doar cifre: Amper urmărește bateriile zi și noapte, le compară între ele și îți spune pe
+        limba ta ce merge bine și ce trebuie verificat.</p>
+    </div>
+
+    <div class="bento">
+      <div class="tile w4 shot rv">
+        <div class="txt">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#52C98F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M10 2h4M9 10h6M9 14h6"/></svg></div>
+          <h3>Bateriile, la vedere</h3>
+          <p>Încărcarea băncii și a fiecărui modul, curent, tensiune, temperaturi, cicluri, MOSFET-uri și toate celulele,
+            colorate după echilibru. Vezi dintr-o privire care modul trage după el.</p>
+          <ul class="pts"><li>Module diferite în aceeași bancă (ex. Daly + Seplos)</li><li>Echilibrarea fiecărei celule</li><li>Energia rămasă și cât mai ține</li></ul>
+        </div>
+        <div class="pic"><img src="img/baterii.webp" alt="Ecranul Bateriile, cu celulele fiecărui modul" loading="lazy" width="780" height="1688"></div>
       </div>
-      <div class="feat">
-        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#F2564F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
-        <h3>Alertă pe telefon</h3>
-        <p>Când un BMS oprește încărcarea sau descărcarea, o celulă se apropie de limită, se pierde legătura sau
-          invertorul raportează un defect. Plus alertele tale (de ex. „SOC sub 30%”).</p>
+      <div class="tile w2 half rv" style="--d:.06s; --glow: rgba(99, 183, 230, .14)">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+        <h3>Încărcarea calculată de Amper</h3>
+        <p>Numără curentul de la ultima încărcare completă, pe fiecare modul. Nu depinde de cifra din BMS, care uneori o ia
+          razna, și îți spune când se întâmplă.</p>
       </div>
-      <div class="feat">
+
+      <div class="tile w2 half rv" style="--glow: rgba(243, 184, 64, .13)">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#F3B840" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></div>
-        <h3>Panouri, consum, rețea</h3>
-        <p>Cât produc panourile, cât consumă casa, cât intră sau iese din baterie și cât timp mai ajunge, cu energia pe
-          fiecare zi.</p>
+        <h3>Prognoză și generator</h3>
+        <p>Vremea de mâine și producția învățată din panourile tale arată câtă baterie vei avea. Dacă nu ajunge, afli din timp
+          să pornești generatorul, nu noaptea.</p>
       </div>
-      <div class="feat">
+      <div class="tile w4 shot rv" style="--d:.06s; --glow: rgba(201, 166, 240, .14); --dot: var(--violet)">
+        <div class="txt">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#C9A6F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></div>
+          <h3>Raportul nopții</h3>
+          <p>Dimineața, un rezumat clar: cât a coborât fiecare modul, dacă și-au împărțit consumul cum trebuie, dacă vreun BMS
+            a numărat greșit sau a intervenit vreo protecție. Și pentru orice perioadă vrei tu.</p>
+          <ul class="pts"><li>Module care nu văd curenții mici</li><li>Borne sau cabluri care trebuie verificate</li><li>Fără încărcare completă de prea mult timp</li></ul>
+        </div>
+        <div class="pic"><img src="img/raport.webp" alt="Raportul nopții" loading="lazy" width="780" height="1688"></div>
+      </div>
+
+      <div class="tile rv" style="--glow: rgba(82, 201, 143, .13)">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#52C98F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></div>
-        <h3>Istoric</h3>
-        <p>Grafice pe 6 ore, o zi, o săptămână sau o lună: SOC, curent și puteri pe fiecare modul.</p>
+        <h3>Istoric instant</h3>
+        <p>Grafice pe 6 ore, o zi, o săptămână sau o lună, pregătite dinainte pe Pi: se deschid pe loc, chiar și pe 4G.</p>
       </div>
-      <div class="feat">
+      <div class="tile rv" style="--d:.06s; --glow: rgba(99, 183, 230, .14)">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V6a2 2 0 0 1 2-2h8l6 6v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M9 14h6M9 10h2"/></svg></div>
+        <h3>Capacitatea reală</h3>
+        <p>Câți amperi-oră mai ține de fapt fiecare modul, măsurat din descărcările adânci, nu ce scrie pe etichetă.</p>
+      </div>
+      <div class="tile rv" style="--d:.12s; --glow: rgba(242, 86, 79, .12)">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#F2564F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/><path d="M3.2 12H8l1.5-3 3 6 1.5-3h6.8"/></svg></div>
+        <h3>Sănătatea celulelor</h3>
+        <p>Celulele care se abat de la celelalte, săptămână de săptămână, înainte să devină o problemă.</p>
+      </div>
+
+      <div class="tile w3 rv" style="--glow: rgba(243, 184, 64, .12)">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#F3B840" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m13 7-3 5h4l-3 5"/></svg></div>
+        <h3>Invertorul, complet</h3>
+        <p>Panouri, consum, rețea și generator, tensiuni, frecvență, temperaturi, defecte și avertismente traduse. Mai multe
+          invertoare în paralel, adunate într-o singură imagine.</p>
+      </div>
+      <div class="tile w3 rv" style="--d:.06s; --glow: rgba(201, 166, 240, .13)">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#C9A6F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
-        <h3>De oriunde</h3>
-        <p>Acasă, pe WiFi, sau de oriunde, printr-o adresă sigură (https), cu parola ta. Se pune pe ecranul telefonului
-          ca o aplicație.</p>
-      </div>
-      <div class="feat">
-        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div>
-        <h3>Se ține singur la zi</h3>
-        <p>Actualizări semnate, instalate când vrei tu. Dacă o versiune nu pornește, Pi-ul revine singur la cea
-          dinainte. Datele și setările rămân.</p>
+        <h3>Acasă și de oriunde</h3>
+        <p>Pe telefon, tabletă sau calculator, ca o aplicație pe ecranul principal. Acasă pe WiFi, iar de oriunde printr-o
+          adresă sigură, criptată, cu parola ta. În română sau în engleză.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section id="capturi">
-  <div class="wrap">
-    <h2>Cum arată</h2>
-    <p class="sub">Trei teme, toate întunecate, gândite pentru telefon și pentru un ecran pe perete.</p>
-    <div class="gallery">
-      <figure><img src="img/acasa.webp" alt="Ecranul principal, tema Cadrane" loading="lazy"><figcaption>Acum</figcaption></figure>
-      <figure><img src="img/flux.webp" alt="Ecranul principal, tema Flux" loading="lazy"><figcaption>Tema „Flux”</figcaption></figure>
-      <figure><img src="img/baterii.webp" alt="Bateriile, cu celulele fiecărui modul" loading="lazy"><figcaption>Bateriile</figcaption></figure>
-      <figure><img src="img/istoric.webp" alt="Graficele din Istoric" loading="lazy"><figcaption>Istoric</figcaption></figure>
-      <figure><img src="img/alerte.webp" alt="Alertele" loading="lazy"><figcaption>Alerte</figcaption></figure>
+<!-- ================= TEME ================= -->
+<section class="sec" id="teme" style="background: linear-gradient(180deg, transparent, var(--bg-2) 30%, var(--bg-2) 70%, transparent)">
+  <div class="wrap themes">
+    <div>
+      <span class="eyebrow rv">Patru teme</span>
+      <div class="sec-head" style="margin-bottom: 0">
+        <h2 class="rv" style="--d:.06s">Aceleași date. <span class="grad">Felul tău</span> de a le vedea.</h2>
+        <p class="rv" style="--d:.12s">Alegi tema care ți se potrivește și o schimbi oricând. Toate sunt întunecate, făcute
+          să se citească dintr-o privire, ziua și noaptea.</p>
+      </div>
+      <div class="tabs rv" style="--d:.18s" role="tablist" aria-label="Teme">
+        <button role="tab" aria-selected="true" data-t="flux">Flux</button>
+        <button role="tab" aria-selected="false" data-t="cadrane">Cadrane</button>
+        <button role="tab" aria-selected="false" data-t="carduri">Carduri</button>
+        <button role="tab" aria-selected="false" data-t="casa">Casă 3D</button>
+      </div>
+      <div class="tdesc rv" style="--d:.24s" aria-live="polite">
+        <h3 id="td-h">Flux</h3>
+        <p id="td-p">Energia curge, la propriu: de la panouri și rețea, prin invertor, spre casă și baterie. Cât intră, cât iese
+          și în cât timp se încarcă sau se golește.</p>
+      </div>
+    </div>
+    <div class="tstage rv" style="--d:.1s" aria-hidden="true">
+      <div class="halo" id="th-halo"></div>
+      <div class="phone"><div class="scr">
+        <img class="on" data-t="flux" src="img/flux.webp" alt="" loading="lazy" width="780" height="1688">
+        <img data-t="cadrane" src="img/cadrane.webp" alt="" loading="lazy" width="780" height="1688">
+        <img data-t="carduri" src="img/carduri.webp" alt="" loading="lazy" width="780" height="1688">
+        <img data-t="casa" src="img/casa.webp" alt="" loading="lazy" width="780" height="1688">
+      </div></div>
     </div>
   </div>
 </section>
 
-<section id="compatibil">
+<!-- ================= CASA 3D ================= -->
+<section class="house" id="casa">
   <div class="wrap">
-    <h2>Ce merge cu el</h2>
-    <p class="sub">Amper găsește singur dispozitivele, pe cablu și prin Bluetooth. Ai altceva? Scrie-ne și vedem.</p>
-    <div class="hw">
-      <div class="card">
-        <h3>Baterii (BMS)</h3>
-        <ul>
-          <li><b>Daly</b>: prin Bluetooth (modulul „DL-…”) sau cablu USB-UART</li>
-          <li><b>JK</b> (Jikong): prin Bluetooth sau pe cablu <span class="tag">nou</span></li>
-          <li><b>Seplos V2</b>: pe RS485, mai multe pachete pe același cablu</li>
-          <li>Baterii cu BMS <b>PACE / Daren</b> (și protocolul Pylon): pe RS485 <span class="tag">nou</span></li>
-          <li>Daly cu protocolul nou <span class="tag">în lucru</span></li>
-        </ul>
+    <span class="eyebrow rv">Casă 3D</span>
+    <h2 class="rv" style="--d:.06s">Casa ta. <span class="grad">Vie.</span></h2>
+    <p class="rv" style="--d:.12s">Energia curge între panouri, baterie, casă și rețea, iar cerul urmează vremea de afară. O
+      rotești cu un deget și atingi orice element ca să vezi detaliile.</p>
+    <div class="wx rv" style="--d:.18s"><span>☀️ Senin</span><span>☁️ Nori</span><span>🌧️ Ploaie</span><span>❄️ Ninsoare</span><span>⛈️ Furtună</span></div>
+  </div>
+  <div class="scene"><img src="img/casa-3d.webp" alt="Tema Casă 3D: casa cu panouri, bateria, invertorul și rețeaua, cu valorile de acum" loading="lazy" width="1920" height="1200"></div>
+</section>
+
+<!-- ================= CUM FUNCȚIONEAZĂ ================= -->
+<section class="sec" id="cum">
+  <div class="wrap">
+    <div class="sec-head center">
+      <span class="eyebrow rv">Cum funcționează</span>
+      <h2 class="rv" style="--d:.06s">Un Raspberry Pi. <span class="grad">Nimic altceva.</span></h2>
+      <p class="rv" style="--d:.12s">Pi-ul stă lângă baterii, citește aparatele pe cablu sau prin Bluetooth și îți trimite totul
+        pe telefon. Fără cloud, fără server străin, fără cont.</p>
+    </div>
+    <div class="flow">
+      <div class="node rv">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#F3B840" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M10 2h4M13 8l-2 4h3l-2 4"/></svg></div>
+        <h3>Aparatele tale</h3>
+        <p>BMS-urile bateriilor și invertorul, exact cum sunt.</p>
       </div>
-      <div class="card">
-        <h3>Invertor</h3>
-        <ul>
-          <li><b>Growatt SPF</b> (ex. SPF 5000 ES): cablu USB sau RS232; se văd și se pot schimba setările</li>
-          <li>Deye <span class="tag">în lucru</span></li>
-        </ul>
+      <div class="wire rv" style="--d:.1s"><small>USB · RS485 · Bluetooth</small></div>
+      <div class="node pi rv" style="--d:.15s">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#52C98F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 2v4M12 2v4M17 2v4M7 18v4M12 18v4M17 18v4"/><rect x="8" y="9.5" width="8" height="5" rx="1"/></svg></div>
+        <h3>Amper, pe Raspberry Pi</h3>
+        <p>Citește la 2 secunde, păstrează istoricul și judecă alertele, zi și noapte.</p>
+        <ul><li>Merge și fără internet, acasă pe WiFi</li><li>Hotspot „Amper-Setup” dacă pică rețeaua</li></ul>
       </div>
-      <div class="card">
-        <h3>Ce îți trebuie</h3>
-        <ul>
-          <li><b>Raspberry Pi 4 sau 5</b> (merge și 3B+), cu alimentatorul lui oficial</li>
-          <li><b>Card microSD</b> de 32 GB sau mai mare, de preferat „High Endurance”</li>
-          <li>Adaptoarele potrivite (de ex. USB-RS485 pentru Seplos)</li>
-          <li>WiFi sau cablu de rețea la locație</li>
-        </ul>
-      </div>
-      <div class="card">
-        <h3>Fără conturi, fără abonament</h3>
-        <ul>
-          <li>Datele stau pe Pi-ul tău, nu pe un server străin</li>
-          <li>Accesul de oriunde e opțional (logare cu contul Google)</li>
-          <li>Gratuit pentru uz personal</li>
-        </ul>
+      <div class="wire rv" style="--d:.2s"><small>WiFi · internet</small></div>
+      <div class="node rv" style="--d:.25s">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></svg></div>
+        <h3>Telefonul tău</h3>
+        <p>Aplicația pe ecranul principal și notificările, oriunde ai fi.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section id="instalare">
+<!-- ================= COMPATIBIL ================= -->
+<section class="sec" id="compatibil" style="padding-top: 40px">
   <div class="wrap">
-    <h2>Instalare în 4 pași</h2>
-    <p class="sub">Fără comenzi și fără calculator după primul pas.</p>
+    <div class="sec-head">
+      <span class="eyebrow rv">Compatibil</span>
+      <h2 class="rv" style="--d:.06s">Se înțelege cu <span class="grad">aparatele tale</span>.</h2>
+      <p class="rv" style="--d:.12s">Amper găsește singur dispozitivele, pe cablu și prin Bluetooth. Sau le alegi din listă, în
+        ghidul de la prima pornire.</p>
+    </div>
+    <div class="compat">
+      <div class="cbox rv">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#52C98F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M10 2h4M9 10h6M9 14h6"/></svg>Baterii (BMS)</h3>
+        <div class="dev"><b>Daly</b><span>Bluetooth (modulul „DL-…”) sau cablu USB-UART</span><em class="ok">verificat pe teren</em></div>
+        <div class="dev"><b>Seplos V2</b><span>RS485, mai multe pachete pe același cablu</span><em class="ok">verificat pe teren</em></div>
+        <div class="dev"><b>JK (Jikong)</b><span>Bluetooth sau cablu RS485/UART</span><em>nou</em></div>
+        <div class="dev"><b>PACE / Daren · Pylon</b><span>RS485</span><em>nou</em></div>
+      </div>
+      <div class="cbox rv" style="--d:.08s">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="#F3B840" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m13 7-3 5h4l-3 5"/></svg>Invertoare</h3>
+        <div class="dev"><b>Growatt SPF</b><span>USB sau RS232 · citire și setări, inclusiv în paralel</span><em class="ok">verificat pe teren</em></div>
+        <div class="dev"><b>Deye</b><span>RS485 (Modbus) · citire</span><em>nou</em></div>
+        <div class="dev"><b>Voltronic (PI30)</b><span>RS232 / USB-serial · citire</span><em>nou</em></div>
+        <div class="dev"><b>SRNE · SMG</b><span>RS485 (Modbus) · citire</span><em>nou</em></div>
+      </div>
+      <div class="need">
+        <div class="rv"><b>Raspberry Pi 4 sau 5</b><span>Merge și Pi 3B+. Cu alimentatorul lui oficial.</span></div>
+        <div class="rv" style="--d:.06s"><b>Card microSD ≥ 32 GB</b><span>De preferat „High Endurance”.</span></div>
+        <div class="rv" style="--d:.12s"><b>Adaptoarele potrivite</b><span>De exemplu USB-RS485 pentru Seplos.</span></div>
+        <div class="rv" style="--d:.18s"><b>WiFi sau cablu de rețea</b><span>La locul unde stau bateriile.</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SIGURANȚĂ ================= -->
+<section class="sec" id="siguranta" style="padding-top: 40px">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow rv">Fiabil și privat</span>
+      <h2 class="rv" style="--d:.06s">Făcut să meargă <span class="grad">și când nu ești acolo</span>.</h2>
+      <p class="rv" style="--d:.12s">O instalație off-grid nu iartă. Amper e construit să se descurce singur: pene de curent,
+        internet care pică, actualizări, card de memorie.</p>
+    </div>
+    <div class="safe rv">
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#52C98F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        <h3>Datele rămân la tine</h3><p>Totul stă pe Pi-ul tău. Fără cont, fără server străin. Parolă, conexiune criptată și
+          blocare după încercări greșite.</p></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        <h3>Actualizări semnate</h3><p>Fiecare versiune e semnată digital. Înainte de instalare se face o copie a datelor; dacă
+          versiunea nouă nu pornește, Pi-ul revine singur la cea veche.</p></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#F3B840" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.5 12 3.5 3.5 0 0 0 6 19z"/><path d="M12 12v6M9.5 15.5 12 18l2.5-2.5"/></svg>
+        <h3>Copie de siguranță</h3><p>Zilnic, în cloud-ul ales de tine: Google Drive, OneDrive, Dropbox, pCloud, Nextcloud sau un
+          disc din rețea. Plus o clonă întreagă a cardului.</p></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#C9A6F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10"/></svg>
+        <h3>După o pană</h3><p>Pornește singur, îți spune cât a lipsit curentul și reia citirile. Un paznic îl repornește dacă
+          ceva se blochează.</p></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#52C98F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 20 0M12 20h.01"/></svg>
+        <h3>Internetul pică?</h3><p>Încearcă pe rând rețelele WiFi cunoscute. Dacă niciuna nu merge, pornește hotspotul
+          „Amper-Setup”, de unde alegi alta din telefon.</p></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="#63B7E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 9.2-9.2M17 6l3 3M15 8l2 2"/></svg>
+        <h3>Parola uitată</h3><p>Un fișier pus pe card o resetează, fără reinstalare și fără să pierzi nimic.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= INSTALARE ================= -->
+<section class="sec" id="instalare" style="padding-top: 40px">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow rv">Instalare</span>
+      <h2 class="rv" style="--d:.06s">Gata în <span class="grad">15 minute</span>.</h2>
+      <p class="rv" style="--d:.12s">Fără comenzi și fără calculator după primul pas. Ghidul din aplicație te ia de mână.</p>
+    </div>
     <ol class="steps">
-      <li><h3>Scrii cardul</h3><p>Descarci imaginea și o scrii pe card cu
-        <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Use custom). Fără personalizare.</p></li>
-      <li><h3>Pornești Pi-ul</h3><p>Legi adaptoarele și pornești. După 3–4 minute apare rețeaua WiFi
+      <li class="rv"><h3>Scrii cardul</h3><p>Descarci imaginea și o scrii pe card cu
+        <a href="https://www.raspberrypi.com/software/" rel="noopener">Raspberry Pi Imager</a> („Use custom”), fără personalizare.</p></li>
+      <li class="rv" style="--d:.08s"><h3>Pornești Pi-ul</h3><p>Legi adaptoarele și pornești. După 3–4 minute apare rețeaua WiFi
         „Amper-Setup”.</p></li>
-      <li><h3>Alegi WiFi-ul</h3><p>Te conectezi din telefon la „Amper-Setup”, alegi WiFi-ul tău și scrii parola lui.</p></li>
-      <li><h3>Ghidul din aplicație</h3><p>Nume, parolă, dispozitivele găsite singure, notificările. Gata.</p></li>
+      <li class="rv" style="--d:.16s"><h3>Alegi WiFi-ul</h3><p>Te conectezi din telefon la „Amper-Setup”, alegi WiFi-ul tău și
+        scrii parola lui.</p></li>
+      <li class="rv" style="--d:.24s"><h3>Urmezi ghidul</h3><p>Numele instalației, parola, aparatele găsite singure,
+        notificările. Gata.</p></li>
     </ol>
   </div>
 </section>
 
-<section class="final">
+<!-- ================= EDIȚII ================= -->
+<section class="sec" id="editii" style="padding-top: 40px">
   <div class="wrap">
-    <h2>Încearcă Amper</h2>
-    <p class="sub" style="margin: 10px auto 28px">Imaginea are tot ce trebuie: sistemul, Amper și actualizările.</p>
-    <div class="cta">
-      <a class="btn main dl off" href="#instalare">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>
-        <span>Descarcă imaginea SD</span></a>
+    <div class="sec-head center">
+      <span class="eyebrow rv">Ediții</span>
+      <h2 class="rv" style="--d:.06s">Începe gratuit. <span class="grad">Treci la Pro</span> când vrei control.</h2>
+      <p class="rv" style="--d:.12s">Același program, aceeași instalare. Pro deblochează setările aparatelor, direct din
+        aplicație.</p>
     </div>
-    <div class="dlnote"></div>
-      <div class="dlbeta" hidden></div>
+    <div class="plans">
+      <div class="plan rv">
+        <h3>Lite</h3>
+        <div class="price">Gratuit<small>pentru uz personal</small></div>
+        <p class="for">Tot ce îți trebuie ca să știi, în fiecare moment, ce fac bateriile și invertorul.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Monitorizare în timp real, toate celulele</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Alerte pe telefon și alertele tale</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Istoric, raportul nopții, capacitatea reală</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Prognoză solară și alerte pentru generator</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Toate cele patru teme, inclusiv Casă 3D</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Acces de oriunde, copie de siguranță, actualizări</li>
+        </ul>
+        <a class="btn dl off" href="#descarca">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>
+          <span>Descarcă Amper</span></a>
+      </div>
+      <div class="plan pro rv" style="--d:.08s">
+        <span class="badge">Pentru pasionați</span>
+        <h3>Pro</h3>
+        <div class="price">În curând<small>preț anunțat la lansare</small></div>
+        <p class="for">Tot ce are Lite, plus controlul aparatelor, din aplicație, cu verificare după fiecare schimbare.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Tot din Lite</b></span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Setările BMS-urilor Daly: praguri de protecție, echilibrare</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Comenzi BMS: încărcare și descărcare pornite/oprite, repornire, SOC</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Parametrii Seplos, citiți direct din BMS</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Setările și ceasul invertorului Growatt, și în paralel</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Fiecare schimbare: cu parolă, citită înapoi și notată în jurnal</li>
+        </ul>
+        <a class="btn main" href="#intrebari">Cum activez Pro</a>
+        <p class="fine">Se activează cu un cod legat de Pi-ul tău, fără reinstalare.</p>
+      </div>
+    </div>
   </div>
 </section>
 
+<!-- ================= ÎNTREBĂRI ================= -->
+<section class="sec" id="intrebari" style="padding-top: 40px">
+  <div class="wrap">
+    <div class="sec-head center">
+      <span class="eyebrow rv">Întrebări</span>
+      <h2 class="rv" style="--d:.06s">Ce ne întreabă <span class="grad">lumea</span>.</h2>
+    </div>
+    <div class="faq rv">
+      <details><summary>Ce Raspberry Pi îmi trebuie?</summary>
+        <p>Un Raspberry Pi 4 sau 5 (merge și un 3B+), cu alimentatorul lui oficial, și un card microSD de cel puțin 32 GB, de
+          preferat „High Endurance”. Imaginea Amper are tot: sistemul, aplicația și actualizările.</p></details>
+      <details><summary>Am nevoie de internet?</summary>
+        <p>Nu, ca să vezi datele acasă, pe WiFi: totul rulează pe Pi. Internetul e necesar doar pentru notificările pe telefon
+          când ești plecat, pentru accesul de oriunde, prognoză și actualizări.</p></details>
+      <details><summary>Datele mele pleacă undeva?</summary>
+        <p>Nu. Istoricul, setările și alertele stau pe Pi-ul tău. Copia de siguranță merge doar unde alegi tu, în contul tău.</p></details>
+      <details><summary>Poate Amper să strice BMS-ul sau invertorul?</summary>
+        <p>Ediția Lite doar citește. În Pro, orice schimbare cere parola, rămâne în limitele sigure pentru LiFePO4, e citită
+          înapoi din aparat ca să se confirme și e notată în jurnal, cu notificare pe telefon.</p></details>
+      <details><summary>Ce se întâmplă dacă o actualizare nu merge?</summary>
+        <p>Actualizările nu se instalează singure: apeși tu butonul. Înainte, Pi-ul face o copie a datelor; dacă versiunea nouă
+          nu pornește, revine singur la cea dinainte, cu datele intacte.</p></details>
+      <details><summary>Am module diferite sau două invertoare în paralel.</summary>
+        <p>Nicio problemă: Amper adună într-o singură bancă module de tipuri diferite (de exemplu Daly și Seplos) și mai multe
+          invertoare în paralel, fiecare pe cablul lui.</p></details>
+      <details><summary>Cum activez ediția Pro?</summary>
+        <p>În aplicație, la Setări → Despre, găsești ID-ul Pi-ului tău. Codul Pro se generează pentru acel ID și se introduce
+          tot acolo; ediția se schimbă pe loc, fără reinstalare. Detaliile de cumpărare vor fi anunțate la lansarea Pro.</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FINAL ================= -->
+<section class="sec final" id="descarca">
+  <div class="wrap">
+    <img class="logo rv" src="img/icon.svg" alt="">
+    <h2 class="rv" style="--d:.06s">Ia bateriile <span class="grad">sub control</span>.</h2>
+    <p class="sub rv" style="--d:.12s">Descarcă imaginea, scrie cardul și, în 15 minute, instalația ta îți vorbește pe
+      telefon.</p>
+    <div class="cta rv" style="--d:.18s">
+      <a class="btn main dl off" href="#instalare">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>
+        <span>Descarcă Amper</span></a>
+      <a class="btn" href="#instalare">Cum se instalează</a>
+    </div>
+    <div class="dlnote"></div>
+    <div class="dlbeta" hidden></div>
+  </div>
+</section>
+
+</main>
+
 <footer>
   <div class="wrap">
-    <span>Amper · gratuit pentru uz personal, necomercial, fără nicio garanție.</span>
+    <a class="brand" href="#top"><img src="img/icon.svg" alt=""><b>Amper</b></a>
+    <span>Lite: gratuit pentru uz personal, necomercial, fără nicio garanție. © <span id="yr">2026</span> Amper.</span>
   </div>
 </footer>
 
 <script>
+document.body.classList.remove("no-js");
+
+// bara de sus: fundal după ce se derulează
+const nav = document.getElementById("nav");
+const onScroll = () => nav.classList.toggle("on", scrollY > 24);
+addEventListener("scroll", onScroll, { passive: true }); onScroll();
+document.getElementById("yr").textContent = new Date().getFullYear();
+
+// apariția secțiunilor la derulare
+const io = new IntersectionObserver((es) => es.forEach((e) => {
+  if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+}), { rootMargin: "0px 0px -8% 0px", threshold: .08 });
+document.querySelectorAll(".rv, .house").forEach((el) => io.observe(el));
+
+// temele
+const THEMES = {
+  flux: ["Flux", "Energia curge, la propriu: de la panouri și rețea, prin invertor, spre casă și baterie. Cât intră, cât iese și în cât timp se încarcă sau se golește.", "rgba(82, 201, 143, .35)"],
+  cadrane: ["Cadrane", "Patru cadrane mari pentru panouri, consum, baterie și invertor, plus energia rămasă și ziua de azi. Clasic, ca bordul unei mașini.", "rgba(243, 184, 64, .3)"],
+  carduri: ["Carduri", "Totul pe un singur ecran, în carduri: bateria cu fiecare modul, producția și consumul zilei, invertorul. Cele mai multe informații dintr-o privire.", "rgba(242, 140, 80, .32)"],
+  casa: ["Casă 3D", "Casa ta în 3D, cu panourile pe acoperiș și bateria în garaj. O rotești cu un deget, atingi orice element, iar cerul urmează vremea de afară.", "rgba(99, 183, 230, .35)"],
+};
+const tabs = document.querySelectorAll(".tabs button");
+const pick = (t) => {
+  tabs.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === t)));
+  document.querySelectorAll(".tstage img").forEach((i) => i.classList.toggle("on", i.dataset.t === t));
+  document.getElementById("td-h").textContent = THEMES[t][0];
+  document.getElementById("td-p").textContent = THEMES[t][1];
+  document.getElementById("th-halo").style.setProperty("--th", THEMES[t][2]);
+};
+let auto = setInterval(() => {
+  const keys = Object.keys(THEMES), cur = [...tabs].find((b) => b.getAttribute("aria-selected") === "true").dataset.t;
+  pick(keys[(keys.indexOf(cur) + 1) % keys.length]);
+}, 5000);
+tabs.forEach((b) => b.addEventListener("click", () => { clearInterval(auto); pick(b.dataset.t); }));
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) clearInterval(auto);
+
 // Butonul de descărcare: imaginea din ultima versiune stabilă publicată (pre-release-urile nu apar la „latest”).
 // Până o găsește, butonul e inactiv („vine în curând”); pe pagină nu e nicio legătură spre GitHub (cerut 2026-10-29).
 (async () => {
   const btns = document.querySelectorAll("a.dl"), notes = document.querySelectorAll(".dlnote");
   const note = (t) => notes.forEach((n) => n.textContent = t);
-  const soon = () => { btns.forEach((b) => { b.classList.add("off"); b.querySelector("span").textContent = "Imaginea SD vine în curând"; });
+  const soon = () => { btns.forEach((b) => { b.classList.add("off"); b.querySelector("span").textContent = "Imaginea vine în curând"; });
     note("Prima versiune stabilă e în pregătire."); };
   try {
     const r = await fetch("https://api.github.com/repos/georgexy/amper/releases/latest");
@@ -311,7 +878,7 @@ footer a { color: var(--muted); }
     if (!img) return soon();
     const gb = (img.size / 1e9).toLocaleString("ro-RO", { maximumFractionDigits: 1 });
     btns.forEach((b) => { b.classList.remove("off"); b.href = img.browser_download_url; b.setAttribute("download", "");
-      b.querySelector("span").textContent = `Descarcă imaginea SD · ${gb} GB`; });
+      b.querySelector("span").textContent = `Descarcă Amper · ${gb} GB`; });
     const ver = (rel.tag_name || "").replace(/^v/, "");
     note(`Versiunea ${ver}` + (rel.published_at ? `, din ${new Date(rel.published_at).toLocaleDateString("ro-RO")}` : "") +
       ". Nu trebuie dezarhivată: Raspberry Pi Imager o scrie direct.");
