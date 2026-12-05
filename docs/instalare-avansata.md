@@ -180,18 +180,22 @@ Revii la normal rulând din nou comanda fără `--demo`.
 
 ## 7. Modulele Daly: cablu sau Bluetooth
 
-Modulele Daly se leagă **singure**. Le aduci la locație, le alimentezi și fie bagi cablul USB-UART în Pi, fie lași
-modulul Bluetooth al BMS-ului pornit. Amper le găsește și le afișează la prima citire. Primești notificarea
-„🔌 Daly 1: conectat (Bluetooth ...)” sau „(cablu ...)”.
+Amper caută dispozitive **doar când îi ceri**: la instalare (`install.sh`), în ghidul de configurare și la
+rotița → **Adaugă dispozitiv**. În rest nu deschide niciun port serial și nu caută prin Bluetooth.
 
-- Căutarea se face la 30 s în primele 10 minute după pornire, apoi la 3 minute. Un cablu USB nou se încearcă imediat.
-  În aplicație: rotița → **Module Daly** → **Caută acum**.
-- Bluetooth: se caută modulele cu nume Daly („DL-…”), în ordinea semnalului. Cât timp Pi-ul e conectat la un modul,
-  aplicația Daly de pe telefon nu se poate conecta la el.
-- Prima legătură găsită se ține minte (`/var/lib/amper/daly-auto.json`), deci Daly 1/2/3 rămân aceleași după repornire.
-  Dacă vrei altă ordine, șterge fișierul și repornește serviciul.
+- La căutare se încearcă porturile USB libere (cu toate protocoalele cunoscute) și modulele Bluetooth Daly („DL-…”) și
+  JK din jur. Tu alegi ce se adaugă. Cât timp Pi-ul e conectat la un modul, aplicația Daly de pe telefon nu se poate
+  conecta la el.
+- Un aparat care nu e invertor sau BMS (de ex. un Arduino) se resetează când i se deschide portul: la „Adaugă
+  dispozitiv” bifează **Nu atinge** la portul lui. Porturile și modulele respinse sau marcate „nu atinge” sunt în
+  **Excluse de la căutare** (de acolo „Permite din nou”); lista e în `/var/lib/amper/excluded.json`.
+- Un dispozitiv adăugat rămâne legat de portul sau modulul lui. Dacă nu răspunde, Amper îl încearcă doar acolo: la
+  fiecare citire în primele 2 ore, apoi la 30 s, iar după 6 ore la 2 minute.
+- **Deconectează** (fișa bateriei sau „Dispozitive inactive”) îl scoate din configurare; istoricul rămâne. Îl poți
+  adăuga din nou din „Adaugă dispozitiv”.
 - Poți fixa și manual legătura, în config: `port: /dev/serial/by-id/...` (cablu) sau `ble: AA:BB:CC:DD:EE:FF`
-  (Bluetooth). `amper scan` arată și modulele Bluetooth din jur.
+  (Bluetooth). `amper scan` arată și modulele Bluetooth din jur. O poziție cu `port: auto` e completată doar de
+  `install.sh`; altfel rămâne neconfigurată și nu se citește.
 
 ## 7b. Dacă un dispozitiv nu e găsit
 

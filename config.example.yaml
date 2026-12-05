@@ -41,10 +41,12 @@ wifi_setup:
 # ------------------------------------------------------------
 #
 #  Daly — trei variante de legătură:
-#    port: auto                          se găsește singur: cablu USB nou SAU modul Bluetooth („DL-...”)
+#    port: auto                          de completat: install.sh caută o singură dată (cablu USB sau modul
+#                                        Bluetooth „DL-...”) și scrie aici legătura găsită
 #    port: /dev/serial/by-id/usb-...     cablu USB-UART anume
 #    ble: AA:BB:CC:DD:EE:FF              modul Bluetooth anume (adresa sau numele, ex. DL-XXXXXXXXXXXX)
-#  Cu „auto”, legătura găsită se ține minte în /var/lib/amper/daly-auto.json (ștergeți-l ca să se refacă).
+#  Serviciul nu caută singur: o poziție rămasă „auto” sau REPLACE-... e neconfigurată (nu se citește, nu se
+#  afișează, fără alerte). Dispozitivele se caută doar în ghidul de configurare și la Setări → „Adaugă dispozitiv”.
 #  `amper scan` arată și modulele Bluetooth din jur.
 # ------------------------------------------------------------
 devices:

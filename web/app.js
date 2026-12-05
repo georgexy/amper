@@ -1644,7 +1644,6 @@ function devLink(info, d) {
   if (live) return live.replace(/\/dev\/serial\/by-id\//, "");
   if (info.ble) return `Bluetooth ${info.ble}`;
   const port = String(info.port || "");
-  if (info.type === "daly" && (!port || port === "auto" || port.includes("REPLACE"))) return "se caută (cablu sau Bluetooth)";
   if (port.startsWith("/dev/")) return `${info.type.includes("seplos") || info.type === "pace" ? "RS485" : "cablu"} ${port.replace(/^.*\//, "")}`;
   return info.type.startsWith("sim_") ? "simulare" : "";
 }
@@ -1655,14 +1654,11 @@ function devRow(x, devs, actions = false) {
   const addr = x.address == null ? "" : x.type === "daly" ? `adresa 0x${Number(x.address).toString(16).toUpperCase()}`
     : `adresa ${x.address}`;
   const parts = [addr, devLink(x, d), x.baudrate ? `${x.baudrate} baud` : "", x.capacity_ah ? `${num(x.capacity_ah, 0)} Ah` : ""];
-  // în „Dispozitive inactive”: Daly cu poziție liberă → „Caută din nou”; legat (sau fix) → „Deconectează”
-  const free = x.type === "daly" && dalyPos[x.id]?.free;
-  const act = actions && x.kind === "pack" ? (free
-    ? `<button class="btn sm" data-research="${esc(x.id)}">Caută din nou</button>`
-    : `<button class="btn sm danger" data-disc="${esc(x.id)}">Deconectează</button>`) : "";
+  // în „Dispozitive inactive”: „Deconectează” (Amper nu-l mai citește; nu caută nimic în locul lui)
+  const act = actions && x.kind === "pack" ? `<button class="btn sm danger" data-disc="${esc(x.id)}">Deconectează</button>` : "";
   return `<div class="row bms-row ${cls === "warning" ? "warning" : ""}"><span><b>${esc(x.name)}</b>
-    <small>${esc((free ? ["poziție liberă — se caută singur", x.capacity_ah ? `${num(x.capacity_ah, 0)} Ah` : ""] : parts).filter(Boolean).join(" · "))}</small></span>
-    <span class="bms-st ${cls}">${free ? "" : st}</span>${act ? `<span class="row-act">${act}</span>` : ""}</div>`;
+    <small>${esc(parts.filter(Boolean).join(" · "))}</small></span>
+    <span class="bms-st ${cls}">${st}</span>${act ? `<span class="row-act">${act}</span>` : ""}</div>`;
 }
 function devSection(title, infos, devs, actions = false) {
   if (!infos.length) return "";
@@ -1692,29 +1688,35 @@ function renderDaly() {
   const fInv = inv.filter((x) => !on(x)), fBms = bms.filter((x) => !on(x));
   $("#dev-off-list").innerHTML = devSection(fInv.length > 1 ? "Invertoare" : "Invertor", fInv, devs) + devSection("BMS-uri", fBms, devs, true);
   $$("#dev-off-list [data-disc]").forEach((b) => (b.onclick = () => devDisconnect(b.dataset.disc)));
-  $$("#dev-off-list [data-research]").forEach((b) => (b.onclick = () => dalySearchNow(b)));
-  $("#daly-auto-box").hidden = !bms.some((x) => x.type === "daly" && !on(x));
 }
-$("#daly-search").onclick = async () => {
-  const b = $("#daly-search");
-  b.disabled = true;
-  b.textContent = "Caut… (până la un minut)";
-  try { await api("/api/daly/search", { method: "POST" }); } catch {}
-  [10, 25, 45, 70].forEach((s) => setTimeout(() => { if (!$("#set-devoff").hidden) loadDalyFound().then(renderDaly); }, s * 1000));
-  setTimeout(() => { b.disabled = false; b.textContent = "Caută acum modulele Daly"; }, 30000);
-};
+// Amper caută doar la cerere: „Caută acum” duce la „Adaugă dispozitiv” (cerut 2026-12-05)
+$("#daly-search").onclick = () => showPanel("devadd");
 
 /* ---------- Adaugă dispozitiv: ce e nou pe cablu (căutat singur) + căutare prin Bluetooth, apoi tipul BMS ---------- */
-const da = { mode: null, man: {}, res: null, types: [], timer: 0 };
+const da = { mode: null, man: {}, res: null, types: [], timer: 0, ports: [] };
 const INV_TYPES = new Set(["growatt_spf", "deye", "voltronic", "srne", "sim_growatt"]);
 const DA_NAME = { daly: "Daly", jk: "JK", seplos: "Seplos", pace: "PACE", growatt_spf: "Invertor Growatt SPF",
   deye: "Invertor Deye", voltronic: "Invertor Easun / Voltronic", srne: "Invertor Easun SMG / SRNE" };
 // „Adaugă dispozitiv”: ca în ghid — automat sau manual (tipul, modelul, conexiunea), câte un dispozitiv odată
 async function devAddOpen() {
-  da.mode = null; da.man = {}; da.res = null;
+  da.mode = null; da.man = {}; da.res = null; da.ports = [];
   $("#da-form").hidden = true;
   try { su.cat = su.cat || (await api("/api/setup/catalog")); } catch { su.cat = { catalog: [], links: {} }; }
   devRender();
+  daLoadPorts();
+}
+// porturile USB de acum (doar lista; niciun port nu se deschide), cu „nu atinge” — salvat în lista de excluse
+async function daLoadPorts() {
+  try { da.ports = (await api("/api/devices/ports")).ports || []; } catch { da.ports = []; }
+  if (!$("#set-devadd").hidden) devRender();
+}
+function daPortsHtml() {
+  const free = da.ports.filter((p) => !p.used_by);
+  if (!free.length) return "";
+  return `<div class="card su-info"><b>Porturile USB libere</b>
+    <p>Căutarea deschide pe rând porturile USB libere. Un aparat care nu e invertor sau BMS (de ex. un Arduino) se resetează când i se deschide portul: bifează „nu atinge” la portul lui.</p>
+    ${free.map((p) => `<label class="row-check"><input type="checkbox" data-untouch="${esc(p.port)}" ${p.untouch ? "checked" : ""}>
+      <span><b>Nu atinge</b><small>${esc(p.short)}</small></span></label>`).join("")}</div>`;
 }
 function devItem(f, i, src) {
   const name = src === "ble" ? f.name : f.label;
@@ -1737,6 +1739,7 @@ function devRender() {
       h += `<p class="su-stage">Configurare automată</p>
         <div class="card su-info"><b>Înainte de căutare</b><p>Leagă cablul USB al dispozitivului nou și pornește modulul lui Bluetooth.
           Un modul conectat acum la aplicația de pe telefon nu apare; închide-o înainte.</p></div>
+        ${daPortsHtml()}
         <button class="btn" id="da-scan" ${running ? "disabled" : ""}>${running ? "Caut…" : r ? "Caută din nou" : "Caută dispozitivele"}</button>`;
     } else if (!da.man.kind) {
       h += `<p class="su-stage">Configurare manuală</p><p class="note">Ce adaugi?</p><div class="su-mode">
@@ -1752,6 +1755,7 @@ function devRender() {
         h += `<div class="card su-pick"><b>${esc(e.brand)} · ${esc(e.model)}</b><span class="su-l">Tipul conexiunii</span>
           <div class="su-links">${e.links.map((l) => `<button class="${l === link ? "on" : ""}" data-link="${l}">${esc(su.cat.links[l] || l)}</button>`).join("")}</div>
           ${e.hint ? `<p class="note">${esc(e.hint)}</p>` : ""}
+          ${link === "cable" ? daPortsHtml() : ""}
           ${e.address && link === "cable" ? suField("da-addr", "Adresa (din comutatoarele DIP), dacă o știi",
             `type="number" inputmode="numeric" min="0" max="15" placeholder="toate (0–15)" value="${da.man.address ?? ""}"`) : ""}
           <button class="btn" id="da-scan" ${running ? "disabled" : ""}>${running ? "Caut…" : `Caută ${esc(e.brand)}`}</button></div>`;
@@ -1788,6 +1792,13 @@ function devRender() {
     const [src, i] = x.dataset.pick.split(":");
     if (src === "ble") devForm({ ...r.ble[+i], link: "Bluetooth" });
     else { const f = { ...r.found[+i] }; devForm(f.ble ? { ...f, link: "Bluetooth", known: true } : f); }
+  }));
+  $$("[data-untouch]", b).forEach((x) => (x.onchange = async () => {
+    try {
+      const j = await api("/api/devices/untouch", jsonPost({ port: x.dataset.untouch, on: x.checked }));
+      if (j.ports) da.ports = j.ports;
+    } catch (e) { x.checked = !x.checked; toast(e.message || "Pi-ul nu răspunde."); }
+    loadExcluded();
   }));
   if ($("#da-scan")) $("#da-scan").onclick = devScan;
 }
@@ -1855,25 +1866,23 @@ async function devAdd(c) {
   } catch (e) { $("#da-msg").textContent = e.message; $("#da-go").disabled = false; }
 }
 
-/* ---------- Deconectează (orice BMS), module excluse, ce a găsit căutarea Daly ---------- */
+/* ---------- Deconectează (orice BMS), excluse de la căutare ---------- */
 function toast(msg) {
   let t = $("#toast");
   if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); }
   t.textContent = msg; t.hidden = false;
   clearTimeout(t._h); t._h = setTimeout(() => (t.hidden = true), 5000);
 }
-let dalyPos = {};                 // pozițiile Daly cu căutare automată: {id: {free, link, state}}
 async function devDisconnect(id) {
   const d = (state.info?.devices || []).find((x) => x.id === id), name = d?.name || id;
   if (!confirm(tf("Sigur deconectezi {0}? Amper nu-l mai citește și nu mai dă alerte pentru el.", name))) return false;
   try {
     const { r, j } = await securePost(`/api/devices/${encodeURIComponent(id)}/disconnect`);
     if (!r.ok) throw new Error(j.error || "Nu a mers.");
-    toast(tf(j.action === "freed" ? "{0} a fost deconectat. Poziția rămâne liberă; căutarea poate găsi alt modul." : "{0} a fost deconectat.", name));
+    toast(tf("{0} a fost deconectat.", name));
   } catch (e) { if (e.message !== "Anulat.") toast(e.message || "Pi-ul nu răspunde."); return false; }
   try { state.info = await api("/api/info"); } catch {}
   if ($("#sheet").open) $("#sheet").close();
-  await loadDalyFound();
   renderDaly(); loadExcluded();
   if (state.view === "packs") renderPacks();
   return true;
@@ -1885,7 +1894,7 @@ async function loadExcluded() {
   try { r = await api("/api/devices/excluded"); } catch { return; }
   const items = r.items || [];
   $("#excl-btn").hidden = !items.length;
-  $("#excl-n").textContent = items.length === 1 ? "1 modul nu se mai leagă singur" : `${items.length} module nu se mai leagă singure`;
+  $("#excl-n").textContent = items.length === 1 ? t("1 port sau modul exclus de la căutare") : tf("{0} porturi sau module excluse de la căutare", items.length);
   $("#excl-list").innerHTML = items.length ? items.map((x, i) => `<div class="row bms-row"><span><b>${esc(x.label || x.keys?.join(", "))}</b>
       <small>${esc(x.reason || "")}${x.at ? " · " + dateTime(x.at) : ""}</small></span>
       <span class="row-act"><button class="btn sm" data-allow="${i}">Permite din nou</button></span></div>`).join("")
@@ -1896,39 +1905,9 @@ async function loadExcluded() {
 async function allowAgain(index) {
   try { await api("/api/devices/excluded/allow", jsonPost(index == null ? {} : { index })); } catch {}
   loadExcluded();
+  if (!$("#set-devadd").hidden) daLoadPorts();
 }
 $("#excl-all").onclick = () => allowAgain(null);
-
-async function loadDalyFound() {
-  let r;
-  try { r = await api("/api/daly/found"); } catch { return; }
-  dalyPos = Object.fromEntries((r.positions || []).map((p) => [p.id, p]));
-  const f = (r.found || []).slice().reverse();
-  $("#daly-found-h").hidden = $("#daly-found-note").hidden = !f.length;
-  const val = (c) => [c.voltage != null ? `${num(c.voltage, 1)} V` : "", c.soc != null ? `SOC ${num(c.soc, 0)}%` : "",
-    c.capacity_ah ? `${num(c.capacity_ah, 0)} Ah` : "fără capacitate", c.cells ? `${c.cells} celule` : "", c.cycles != null ? `${c.cycles} cicluri` : ""]
-    .filter(Boolean).join(" · ");
-  $("#daly-found").innerHTML = f.map((x, i) => `<div class="row bms-row ${x.ok ? "" : "warning"}"><span><b>${esc(x.label)}</b>
-      <small>${esc(x.link)} · ${esc(val(x.check || {}))}</small>
-      <small>${x.ok ? `legat la ${esc(dalyPos[x.device]?.name || x.device || "")}` : "nu pare BMS (egalizator?) — nelegat"}</small></span>
-      <span class="row-act"><button class="btn sm danger" data-reject="${i}">Respinge</button></span></div>`).join("");
-  $$("[data-reject]").forEach((b) => (b.onclick = async () => {
-    const x = f[+b.dataset.reject];
-    if (!confirm(tf(x.ok ? "Respingi {0}? Nu va mai fi legat automat; poziția lui devine liberă." : "Respingi {0}? Nu va mai fi legat automat.", x.label))) return;
-    try {
-      const { r, j } = await securePost("/api/daly/reject", { keys: x.keys, binding: x.binding, label: x.label });
-      if (!r.ok) throw new Error(j.error || "Nu a mers.");
-    } catch (e) { if (e.message !== "Anulat.") toast(e.message); return; }
-    try { state.info = await api("/api/info"); } catch {}
-    loadDalyFound(); loadExcluded(); renderDaly();
-  }));
-}
-function dalySearchNow(btn) {
-  btn.disabled = true; btn.textContent = "Caut…";
-  api("/api/daly/search", { method: "POST" }).catch(() => {});
-  [10, 25, 45, 70].forEach((s) => setTimeout(() => { if (!$("#set-devoff").hidden) { loadDalyFound().then(renderDaly); } }, s * 1000));
-  setTimeout(() => { btn.disabled = false; btn.textContent = "Caută din nou"; }, 30000);
-}
 
 /* meniul setărilor: butoane → secțiuni (Teme, Notificări, Module Daly) */
 /* ediția: Lite (supraveghere) sau Pro (și setările BMS și ale invertorului); serverul hotărăște (/api/info) */
@@ -1979,7 +1958,6 @@ function showPanel(name) {
   if (name === "daly" || name === "devoff") renderDaly();
   if (name === "devadd") devAddOpen();
   if (name === "daly" || name === "excl") loadExcluded();
-  if (name === "devoff") loadDalyFound().then(renderDaly);
   window.scrollTo(0, 0);
 }
 $$(".set-btn[data-panel]").forEach((b) => (b.onclick = () => showPanel(b.dataset.panel)));
@@ -3429,7 +3407,7 @@ function suRenderDevices() {
   };
   $$(".su-rej", b).forEach((x) => (x.onclick = async () => {
     const f = su.found[+x.dataset.rej];
-    if (!confirm(tf("Respingi {0}? Nu va mai fi legat automat (se poate permite din nou din Setări).", f.name))) return;
+    if (!confirm(tf("Respingi {0}? Nu va mai apărea la căutare (se poate permite din nou din Setări).", f.name))) return;
     try {
       const { r, j } = await securePost("/api/daly/reject", { keys: f.keys, binding: f.binding, label: f.label });
       if (!r.ok) throw new Error(j.error || "Nu a mers.");

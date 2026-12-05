@@ -407,6 +407,19 @@ const EN = {
   "Respingi {0}? Nu va mai fi legat automat.": "Reject {0}? It will no longer be linked automatically.",
   "Respingi {0}? Nu va mai fi legat automat; poziția lui devine liberă.": "Reject {0}? It will no longer be linked automatically; its slot becomes free.",
   "Respingi {0}? Nu va mai fi legat automat (se poate permite din nou din Setări).": "Reject {0}? It will no longer be linked automatically (it can be allowed again in Settings).",
+  // căutarea doar la cerere (2026-12-05)
+  "Excluse de la căutare": "Excluded from search", "Caută acum": "Search now",
+  "1 port sau modul exclus de la căutare": "1 port or module excluded from search",
+  "{0} porturi sau module excluse de la căutare": "{0} ports or modules excluded from search",
+  "Amper caută dispozitive doar când îi ceri.": "Amper searches for devices only when you ask.",
+  "Dispozitive din configurare care nu comunică acum (BMS adormit, cablu scos sau modul departe). Apar singure la „Dispozitive conectate” când răspund din nou.":
+    "Configured devices that are not responding now (sleeping BMS, unplugged cable or module out of range). They show up by themselves under “Connected devices” when they respond again.",
+  "Porturi și module pe care căutarea nu le încearcă (respinse sau marcate „nu atinge”). „Permite din nou” le face din nou disponibile.":
+    "Ports and modules the search does not try (rejected or marked “do not touch”). “Allow again” makes them available again.",
+  "Porturile USB libere": "Free USB ports", "Nu atinge": "Do not touch",
+  "Căutarea deschide pe rând porturile USB libere. Un aparat care nu e invertor sau BMS (de ex. un Arduino) se resetează când i se deschide portul: bifează „nu atinge” la portul lui.":
+    "The search opens the free USB ports one by one. A device that is not an inverter or a BMS (e.g. an Arduino) resets when its port is opened: tick “do not touch” for its port.",
+  "Respingi {0}? Nu va mai apărea la căutare (se poate permite din nou din Setări).": "Reject {0}? It will no longer show up when searching (it can be allowed again in Settings).",
 
   // ---------- ghidul de configurare / adaugă dispozitiv
   "Ghid de configurare": "Setup guide", "Nume, parolă, dispozitive, capacități": "Name, password, devices, capacities",

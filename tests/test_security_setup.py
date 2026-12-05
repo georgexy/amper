@@ -106,15 +106,16 @@ def test_build_devices():
     devs = build_devices([
         {"type": "daly", "ble": "AA:BB", "capacity_ah": 105},
         {"type": "daly", "port": "/dev/serial/by-id/usb-x", "address": 128, "capacity_ah": 105},
-        {"type": "daly", "capacity_ah": 100},
         {"type": "seplos", "port": "/dev/ttyUSB0", "baudrate": 19200, "address": 1, "capacity_ah": 85},
         {"type": "seplos", "port": "/dev/ttyUSB0", "baudrate": 19200, "address": 2, "capacity_ah": 85},
         {"type": "growatt_spf", "port": "/dev/ttyUSB1", "baudrate": 9600, "address": 1}])
-    assert [d["id"] for d in devs] == ["daly1", "daly2", "daly3", "seplos1", "seplos2", "inverter"]
-    assert devs[0]["ble"] == "AA:BB" and devs[1]["address"] == 128 and devs[2]["port"] == "auto"
-    assert devs[5]["name"] == "Invertor Growatt SPF" and "capacity_ah" not in devs[5]
+    assert [d["id"] for d in devs] == ["daly1", "daly2", "seplos1", "seplos2", "inverter"]
+    assert devs[0]["ble"] == "AA:BB" and devs[1]["address"] == 128
+    assert devs[4]["name"] == "Invertor Growatt SPF" and "capacity_ah" not in devs[4]
     with pytest.raises(ValueError, match="capacitatea"):
-        build_devices([{"type": "daly", "capacity_ah": 0}])
+        build_devices([{"type": "daly", "ble": "AA:BB", "capacity_ah": 0}])
+    with pytest.raises(ValueError, match="alege modulul Bluetooth sau portul"):    # fără căutare automată (2026-12-05)
+        build_devices([{"type": "daly", "capacity_ah": 100}])
     with pytest.raises(ValueError, match="portul"):
         build_devices([{"type": "growatt_spf"}])
 
@@ -164,7 +165,7 @@ def test_setup_wizard_flow(tmp_path):
         await c.post("/api/login", json={"password": "parola-buna"}, headers=PHONE)
         withcookie = (await c.get("/api/setup", headers=PHONE)).status
         dev = await c.post("/api/setup/devices", headers=PHONE, json={"devices": [
-            {"type": "daly", "capacity_ah": 105}, {"type": "growatt_spf", "port": "/dev/ttyUSB0"}]})
+            {"type": "daly", "ble": "AA:00", "capacity_ah": 105}, {"type": "growatt_spf", "port": "/dev/ttyUSB0"}]})
         fin = await (await c.post("/api/setup/finish", headers=PHONE)).json()
         # schimbarea parolei cere parola veche
         nold = await c.post("/api/setup/password", headers=PHONE,
@@ -266,14 +267,16 @@ def test_add_device_ids_and_unsupported():
 
 def test_scan_ble_hides_used_modules(monkeypatch, tmp_path):
     from amper import setup_scan
-    from amper.drivers import ble, daly_auto
+    from amper import links
+    from amper.drivers import ble
+    links.set_state_dir(str(tmp_path))
     monkeypatch.setattr(ble, "scan", lambda s: [
         {"address": "AA:00", "name": "DL-AA00", "rssi": -50},       # în config
-        {"address": "BB:00", "name": "DL-BB00", "rssi": -55},       # găsit automat (daly-auto.json)
+        {"address": "BB:00", "name": "DL-BB00", "rssi": -55},       # în config, după nume
         {"address": "CC:00", "name": "JK_B2A8S20P", "rssi": -60},
         {"address": "DD:00", "name": "", "rssi": -40}])            # fără nume: nu apare
-    monkeypatch.setattr(daly_auto, "load_bindings", lambda: {"daly2": {"type": "ble", "ble": "BB:00", "name": "DL-BB00"}})
-    r = setup_scan.scan_ble({"devices": [{"id": "daly1", "type": "daly", "ble": "aa:00"}]})
+    r = setup_scan.scan_ble({"devices": [{"id": "daly1", "type": "daly", "ble": "aa:00"},
+                                         {"id": "daly2", "type": "daly", "ble": "BB:00:00", "ble_name": "DL-BB00"}]})
     assert [f["ble"] for f in r["found"]] == ["CC:00"] and r["found"][0]["guess"] == "jk"
     assert any(t["type"] == "daly" and t["supported"] for t in r["types"])
 
@@ -294,9 +297,9 @@ def test_api_add_device(tmp_path):
 
 
 def test_api_disconnect_needs_password_and_excluded_list(tmp_path):
-    from amper.drivers import daly_auto
-    daly_auto.set_state_dir(str(tmp_path))
-    daly_auto.exclude({"type": "ble", "ble": "EE:01", "name": "DL-E0E1"}, "daly2: DL-E0E1", "respins din aplicație")
+    from amper import links
+    links.set_state_dir(str(tmp_path))
+    links.exclude({"type": "ble", "ble": "EE:01", "name": "DL-E0E1"}, "daly2: DL-E0E1", "respins din aplicație")
 
     async def steps(c, eng, n):
         await c.post("/api/login", json={"password": "pw-corecta"})

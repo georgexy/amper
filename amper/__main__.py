@@ -214,7 +214,7 @@ def cmd_scan(args) -> None:
 
 def scan_bluetooth() -> None:
     """Modulele Bluetooth Daly din jur (nume DL-... / DALY...) și dacă răspund la protocolul Daly."""
-    from .drivers import ble, daly_auto
+    from .drivers import ble, daly_probe
     from .drivers.base import DriverError
     print("\nBluetooth (8 s)...")
     try:
@@ -226,7 +226,7 @@ def scan_bluetooth() -> None:
     print(f"   {len(found)} dispozitive Bluetooth în jur, {len(dalys)} cu nume Daly")
     for d in dalys:
         b = {"type": "ble", "ble": d["address"]}
-        ok = daly_auto._probe({"id": "probe", "type": "daly"}, b)
+        ok = daly_probe.probe({"id": "probe", "type": "daly"}, b)
         print(f"   {d['address']}  {d['name']:<20} semnal {d['rssi']} dBm  → " +
               (f'daly {{"ble": "{d["address"]}", "address": {b["address"]}}}' if ok else
                "nu răspunde (conectat la telefon? protocol diferit?)"))
@@ -247,10 +247,15 @@ def cmd_autoconfig(args) -> None:
     Păstrează comentariile. Pachetele Seplos multiple (adrese diferite pe același RS485)
     înlocuiesc blocul Seplos neconfigurat cu câte un bloc pentru fiecare pachet."""
     import re
+    from .links import untouched_ports
     path = args.config
     text = open(path, encoding="utf-8").read()
     found: dict[str, list[tuple[str, dict]]] = {}
+    skip = untouched_ports()
     for p in list_ports():
+        if p in skip:
+            print(f"  {p} → exclus (nu se atinge)")
+            continue
         res = probe(p)
         if not res:
             print(f"  {p} → nerecunoscut")
@@ -286,11 +291,47 @@ def cmd_autoconfig(args) -> None:
         for m, (port, extra) in reversed(list(zip(placeholders, items))):
             text = text[:m.start()] + port + text[m.end():]
             changed += 1
+    text, n_ble = _autoconfig_daly_ble(text)
+    changed += n_ble
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     left = text.count("REPLACE-") - text.count("REPLACE-TOPIC")
     print(f"\n{changed} dispozitive completate în {path}." +
           (f" Au rămas {left} dispozitive negăsite (adormite, nelegate sau protocol diferit)." if left else ""))
+
+
+def _autoconfig_daly_ble(text: str, seconds: float = 8) -> tuple[str, int]:
+    """Pozițiile Daly rămase fără legătură (`port: auto`): modulele Bluetooth Daly din jur, în ordinea semnalului,
+    care răspund ca un BMS. Doar la instalare (install.sh); serviciul nu mai caută singur."""
+    import re
+    lines = [m for m in re.finditer(r"(?m)^(?P<ind>[ \t]+)port:[ \t]*auto[ \t]*$", text)
+             if _device_type_near(text, m.start()) == "daly"]
+    if not lines:
+        return text, 0
+    from .drivers import ble, daly_probe
+    from .drivers.base import DriverError
+    from .links import is_excluded
+    print(f"\nBluetooth ({seconds:g} s), pentru {len(lines)} module Daly fără legătură...")
+    try:
+        mods = [d for d in ble.scan(seconds) if ble.is_daly_name(d["name"])
+                and not is_excluded({"ble": d["address"], "name": d["name"]})]
+    except DriverError as e:
+        print(f"  → {e}")
+        return text, 0
+    bound = []
+    for d in sorted(mods, key=lambda d: -(d.get("rssi") or -999)):
+        if len(bound) == len(lines):
+            break
+        b = {"type": "ble", "ble": d["address"], "name": d["name"]}
+        ok = daly_probe.probe({"id": "autoconfig", "type": "daly"}, b)
+        print(f"  {d['address']}  {d['name']:<20} → " + ("BMS Daly" if ok else "nu răspunde ca un BMS"))
+        if ok:
+            bound.append(b)
+    for m, b in reversed(list(zip(lines, bound))):
+        ind = m.group("ind")
+        text = (text[:m.start()] + f'{ind}ble: {b["ble"]}\n{ind}ble_name: "{b["name"]}"\n{ind}address: {b["address"]}'
+                + text[m.end():])
+    return text, len(bound)
 
 
 def _device_type_near(text: str, pos: int) -> str | None:

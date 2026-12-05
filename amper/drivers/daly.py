@@ -8,7 +8,7 @@ Adresa gazdei: 0x40 pe UART (implicit), 0x80 pe unele RS485/Bluetooth.
 Curent: (raw - 30000) / 10 A, peste 30000 = încărcare.
 
 Legătura: DalyDriver = cablu USB-UART (`port:`), DalyBleDriver = modulul Bluetooth al BMS-ului (`ble:`),
-aceleași cadre. Pentru detectarea automată vezi daly_auto.py.
+aceleași cadre. Căutarea (doar la cerere) folosește daly_probe.py.
 """
 from __future__ import annotations
 

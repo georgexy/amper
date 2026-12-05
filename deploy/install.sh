@@ -122,7 +122,7 @@ PY
   [ "$IMAGE" -eq 1 ] || sed -i "s/REPLACE-TOPIC/$TOPIC/" "$ETC/config.yaml"
 fi
 
-if [ "$DEMO" -eq 0 ] && [ "$IMAGE" -eq 0 ] && grep -q "by-id/REPLACE-" "$ETC/config.yaml"; then
+if [ "$DEMO" -eq 0 ] && [ "$IMAGE" -eq 0 ] && grep -qE "by-id/REPLACE-|^ +port: *auto *$" "$ETC/config.yaml"; then
   say "Caut dispozitivele pe porturile USB (poate dura ~1 minut)"
   systemctl stop amper 2>/dev/null || true
   for svc in solar-assistant solarassistant; do systemctl stop "$svc" 2>/dev/null || true; done

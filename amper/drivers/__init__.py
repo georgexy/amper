@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from .base import Driver, DriverError
 from .daly import DalyBleDriver, DalyDriver
-from .daly_auto import DalyAutoDriver, is_auto
 from .growatt_spf import GrowattSPFDriver
 from .deye import DeyeDriver
 from .srne import SrneDriver
@@ -19,9 +18,10 @@ REAL = {"daly": DalyDriver, "seplos": SeplosDriver, "pace": PaceDriver, "growatt
 
 def make_driver(cfg: dict, all_cfgs: list[dict] | None = None) -> Driver:
     t = cfg["type"]
+    from ..links import is_unlinked
+    if is_unlinked(cfg):         # fără port / modul Bluetooth: neconfigurat; Amper nu caută singur (doar la cerere)
+        raise DriverError(f"{cfg.get('id')}: neconfigurat (fără port sau modul Bluetooth)")
     if t == "daly":
-        if is_auto(cfg):
-            return DalyAutoDriver(cfg, all_cfgs)
         return DalyBleDriver(cfg) if cfg.get("ble") else DalyDriver(cfg)
     if t == "jk":
         return JkBleDriver(cfg) if cfg.get("ble") else JkUartDriver(cfg)

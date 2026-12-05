@@ -101,7 +101,7 @@ backup_date() {
   run "date: copierea config-ului" cp -a /etc/amper/. "$t/etc/" || return 1
   # copie corectă și în timpul scrierii
   run "date: copia bazei de date" sqlite3 /var/lib/amper/amper.db ".backup '$t/var-lib-amper/amper.db'" || return 1
-  for f in daly-auto.json daly-excluded.json vapid.json settings.yaml cookie.key; do   # legăturile Daly și modulele excluse, cheile notificărilor, setările din aplicație
+  for f in excluded.json daly-excluded.json vapid.json settings.yaml cookie.key; do   # excluse de la căutare, cheile notificărilor, setările din aplicație
     [ -f "/var/lib/amper/$f" ] && cp -a "/var/lib/amper/$f" "$t/var-lib-amper/"
   done
   [ -d /var/lib/tailscale ] && cp -a /var/lib/tailscale/. "$t/var-lib-tailscale/"

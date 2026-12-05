@@ -19,6 +19,9 @@ CELL_NOMINAL_V = 3.2      # V — celulă LiFePO4
 PACK_NOMINAL_V = 51.2     # V — pachet de 48 V (16 celule) când nu se știe numărul de celule
 
 
+# dispozitiv care nu răspunde: (secunde fără răspuns, pauza minimă între încercări)
+RETRY_STEPS = ((2 * 3600, 0), (6 * 3600, 30), (float("inf"), 120))
+
 BULK_META = "charge_voltage"         # tensiunea de încărcare (bulk) citită din invertor, V
 
 class DeviceState:
@@ -62,6 +65,18 @@ class DeviceState:
         self.last_ok_mono = time.monotonic() if mono is None else mono
         self.seen_at = self.last_ok
 
+    def retry_delay(self, interval: float, mono: float, started_mono: float) -> float:
+        """Cât se așteaptă până la următoarea încercare. Un dispozitiv care nu răspunde e citit tot pe legătura lui
+        (nu e căutat în altă parte), dar din ce în ce mai rar, ca să nu umple jurnalul: la `interval` în primele
+        2 ore fără răspuns, apoi la 30 s, iar după 6 ore la 2 minute."""
+        if self.error is None:
+            return interval
+        silent = mono - (self.last_ok_mono if self.last_ok_mono is not None else started_mono)
+        for limit, delay in RETRY_STEPS:
+            if silent < limit:
+                return max(interval, delay)
+        return max(interval, RETRY_STEPS[-1][1])
+
     def ok_age(self, now: float, mono: float | None = None) -> float | None:
         """De cât timp n-a mai răspuns (s); None = n-a răspuns în rularea asta. Cu `mono`, pe ceasul monoton."""
         if mono is not None and self.last_ok_mono is not None:
@@ -91,10 +106,19 @@ class Engine:
             self.notifier.db = self.db                # fiecare notificare rămâne în Alerte → Notificări
         self.alerts = AlertManager(cfg["alerts"], self.db, self.notifier)
         self.devices: dict[str, DeviceState] = {}
+        from . import links
         if cfg["database"] != ":memory:":
-            from .drivers import daly_auto
             state_dir = os.path.dirname(os.path.abspath(cfg["database"]))
-            daly_auto.set_state_dir(state_dir)
+            links.set_state_dir(state_dir)
+            # actualizare de la căutarea automată Daly: legăturile găsite (daly-auto.json) devin fixe în config
+            moved = links.migrate_auto_links(cfg["devices"], state_dir)
+            if moved is not None:
+                cfg["devices"] = moved
+                try:
+                    from .config import save_overlay
+                    save_overlay(cfg, {"devices": [d for d in moved if not d["type"].startswith("sim_")]})
+                except Exception as e:
+                    log.warning("legăturile mutate nu s-au putut salva: %s", e)
             if self.notifier.webpush is None:
                 try:
                     from .webpush import WebPush, public_url
@@ -102,8 +126,14 @@ class Engine:
                     self.notifier.webpush = WebPush(self.db, state_dir, subject=public_url(cfg))
                 except ImportError:
                     log.warning("Web Push indisponibil: lipsește python3-cryptography")
+        # Fără legătură (port „auto”/REPLACE, fără modul Bluetooth) = neconfigurat: nu se citește, nu se afișează,
+        # nu dă alerte. Amper caută dispozitive doar la cerere (ghidul, „Adaugă dispozitiv”), cerut 2026-12-05.
+        self.unconfigured = [d["id"] for d in cfg["devices"] if links.is_unlinked(d)]
+        if self.unconfigured:
+            log.info("neconfigurate (fără legătură, nu se citesc): %s", ", ".join(self.unconfigured))
         for d in cfg["devices"]:
-            self.devices[d["id"]] = DeviceState(d, make_driver(d, cfg["devices"]))
+            if d["id"] not in self.unconfigured:
+                self.devices[d["id"]] = DeviceState(d, make_driver(d, cfg["devices"]))
         self.started = time.time()
         self.started_mono = time.monotonic()      # pornirea pe ceasul monoton: cât merge de fapt serviciul
         # pentru „Pi-ul a pornit”: ultima citire de dinainte de pornire (ora reală) și unde încep citirile rulării
@@ -333,7 +363,11 @@ class Engine:
                 st.errors += 1
                 st.error = f"eroare internă: {e}"
                 log.exception("%s: eroare neașteptată", st.cfg["id"])
-            await asyncio.sleep(max(0.2, interval - (time.monotonic() - t0)))
+            delay = st.retry_delay(interval, time.monotonic(), self.started_mono)
+            if delay != getattr(st, "_delay", interval) and delay > interval:
+                log.info("%s: nu răspunde; încerc din nou la %d s, pe aceeași legătură", st.cfg["id"], delay)
+            st._delay = delay
+            await asyncio.sleep(max(0.2, delay - (time.monotonic() - t0)))
 
     async def tick_loop(self) -> None:
         """Evaluează alertele și trimite starea către aplicații (WebSocket)."""
@@ -588,43 +622,21 @@ class Engine:
 
     # ---------------- deconectare din aplicație ----------------
     def disconnect_device(self, dev_id: str, reason: str = "deconectat din aplicație") -> dict:
-        """Amper nu mai citește BMS-ul și nu mai dă alerte pentru el, fără repornirea serviciului.
-        Daly: poziția (ex. daly2) rămâne, liberă — legătura e uitată și pusă pe lista de excluse, iar căutarea automată
-        poate găsi alt modul. Celelalte (ex. Seplos): scoase din config. Istoricul rămâne în baza de date.
-        Întoarce {name, link, action: freed|removed, devices: lista nouă pentru config sau None}."""
-        from .drivers import daly_auto
+        """Amper nu mai citește BMS-ul și nu mai dă alerte pentru el, fără repornirea serviciului: dispozitivul e scos
+        din config (orice tip). Nu se caută nimic în locul lui; istoricul rămâne în baza de date. Se poate adăuga din
+        nou din „Adaugă dispozitiv”. Întoarce {name, link, action: removed, devices: lista nouă pentru config}."""
         st = self.devices[dev_id]
         name = st.cfg.get("name", dev_id)
         link = getattr(st.driver, "link_desc", "") or ""
-        raw = (st.reading.raw if st.reading is not None else {}) or {}
-        new_devices = None
         st.gen += 1
-        if st.cfg["type"] == "daly":
-            if isinstance(st.driver, daly_auto.DalyAutoDriver):
-                b = st.driver.unbind()
-            else:                                          # legătură fixă în config: devine poziție liberă („auto”)
-                b = ({"type": "ble", "ble": st.cfg["ble"], "name": st.cfg.get("ble_name") or raw.get("ble_name")}
-                     if st.cfg.get("ble") else {"type": "uart", "port": st.cfg.get("port")})
-                st.driver.close()
-                keep = ("id", "name", "type", "capacity_ah", "invert_current")
-                cfg = {**{k: st.cfg[k] for k in keep if k in st.cfg}, "port": "auto"}
-                self.cfg["devices"] = [cfg if d["id"] == dev_id else d for d in self.cfg["devices"]]
-                st.cfg, st.driver = cfg, daly_auto.DalyAutoDriver(cfg, self.cfg["devices"])
-                new_devices = self.cfg["devices"]
-            if b and (b.get("ble") or b.get("port")):
-                daly_auto.exclude(b, f"{name}: {link or b.get('name') or b.get('ble') or b.get('port')}", reason)
-            st.reading, st.last_ok, st.error, st.errors, st.connected = None, None, None, 0, False
-            st.last_ok_mono = None
-            action = "freed"
-        else:
-            task = self._tasks.pop(dev_id, None)
-            if task:
-                task.cancel()
-            st.driver.close()
-            del self.devices[dev_id]
-            self.cfg["devices"] = [d for d in self.cfg["devices"] if d["id"] != dev_id]
-            new_devices = self.cfg["devices"]
-            action = "removed"
+        task = getattr(self, "_tasks", {}).pop(dev_id, None)
+        if task:
+            task.cancel()
+        st.driver.close()
+        del self.devices[dev_id]
+        self.cfg["devices"] = [d for d in self.cfg["devices"] if d["id"] != dev_id]
+        new_devices = self.cfg["devices"]
+        action = "removed"
         self.alerts.drop_device(dev_id)
         self.db.log_setting(int(time.time()), dev_id, "conexiune", link or None, reason, True, None, "aplicație")
         log.warning("%s (%s): %s", dev_id, link, reason)
