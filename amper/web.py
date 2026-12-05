@@ -250,9 +250,12 @@ def make_app(engine) -> web.Application:
         return _json(engine.snapshot())
 
     async def info(request):
+        from .usbports import is_port as usb_is_port, label as usb_label
         devs = [dict(id=d["id"], name=d.get("name", d["id"]), type=d["type"],
                      kind=engine.devices[d["id"]].driver.kind, capacity_ah=d.get("capacity_ah"),
-                     port=d.get("port"), ble=d.get("ble"), address=d.get("address"), baudrate=d.get("baudrate"))
+                     port=d.get("port"), ble=d.get("ble"), address=d.get("address"), baudrate=d.get("baudrate"),
+                     # mufa USB pe înțeles („portul USB 1.4 · CH340”), cerut 2026-12-05
+                     port_label=usb_label(d["port"], d) if usb_is_port(d.get("port")) else None)
                 for d in cfg["devices"] if d["id"] in engine.devices]     # fără cele neconfigurate (fără legătură)
         wp = engine.notifier.webpush
         return _json(dict(devices=devs, auth=auth_.enabled, poll_interval=cfg["poll_interval"], version=__version__,
@@ -960,6 +963,62 @@ def make_app(engine) -> web.Application:
                                                                      if not d["type"].startswith("sim_")] or res["devices"]})
         return _json({"ok": True, **{k: v for k, v in res.items() if k != "devices"}})
 
+    # ---------------- „Caută din nou” pentru un dispozitiv pe cablu mutat în altă mufă (cerut 2026-12-05) ----------------
+    re_jobs: dict[str, dict] = {}
+
+    async def device_research_start(request):
+        dev = request.match_info["device"]
+        if dev not in engine.devices:
+            return _json({"error": "Dispozitiv necunoscut"}, 404)
+        job = re_jobs.setdefault(dev, {"state": "idle"})
+        if job.get("state") == "running" or dev_job.get("state") == "running":
+            return _json(job if job.get("state") == "running" else {"error": "O altă căutare e în curs."}, 200 if
+                         job.get("state") == "running" else 409)
+        job.clear()
+        job.update(state="running", started=time.time(), message="Caut…")
+
+        def progress(msg):
+            job["message"] = msg
+
+        async def run():
+            try:
+                job.update(state="done", message="",
+                           **await asyncio.to_thread(setup_scan.research, cfg, dev, progress))
+            except Exception as e:
+                log.warning("caută din nou %s: %s", dev, e)
+                job.update(state="failed", message=f"Căutarea a eșuat: {e}")
+        asyncio.get_running_loop().create_task(run())
+        return _json(job)
+
+    async def device_research_get(request):
+        return _json(re_jobs.get(request.match_info["device"]) or {"state": "idle"})
+
+    async def device_move(request):
+        """Mută dispozitivul (și pe cele de pe același adaptor) pe portul găsit de „Caută din nou”: doar legătura se
+        schimbă; id-ul, numele, istoricul, alertele și setările rămân."""
+        dev = request.match_info["device"]
+        body = await request.json()
+        if (err := await confirm(request, body, f"mutare {dev}")) is not None:
+            return err
+        job = re_jobs.get(dev) or {}
+        port = str(body.get("port") or "")
+        if not job.get("found") or job.get("port") != port:
+            return _json({"error": "Caută din nou întâi; portul nu mai e cel găsit."}, 409)
+        from .usbports import identity, label
+        old = {d["id"]: d.get("port") for d in cfg["devices"]}
+        changes = {i: {"port": port, **identity(port)} for i in job["ids"] if i in engine.devices}
+        if not changes:
+            return _json({"error": "Dispozitiv necunoscut"}, 404)
+        engine.relink(changes)                          # în bucla principală (trimite și starea pe WebSocket)
+        where = label(port)
+        names = ", ".join(engine.devices[i].cfg.get("name", i) for i in changes)
+        for i in changes:
+            engine.db.log_setting(int(time.time()), i, "conexiune", old.get(i), port, True, None, "aplicație")
+        log.warning("%s: mutat pe %s (%s)", ", ".join(changes), port, where)
+        engine.notifier.send(f"🔌 {names}: mutat pe {where}.", title="Amper")
+        re_jobs.pop(dev, None)
+        return _json({"ok": True, "ids": list(changes), "label": where})
+
     async def excluded_get(request):
         return _json({"items": await asyncio.to_thread(links.load_excluded)})
 
@@ -971,12 +1030,14 @@ def make_app(engine) -> web.Application:
         return _json({"items": items})
 
     async def devices_ports(request):
-        """Porturile USB-serial de acum (doar lista din /dev/serial/by-id, niciun port nu se deschide): cine le
-        folosește și care sunt marcate „nu atinge” — pentru avertismentul din „Adaugă dispozitiv”."""
+        """Porturile USB-serial de acum, după mufă (doar lista din /dev/serial/by-path, niciun port nu se deschide):
+        cine le folosește și care sunt marcate „nu atinge” — pentru avertismentul din „Adaugă dispozitiv”."""
         from .__main__ import list_ports
+        from .usbports import label, lookup
         used, skip = setup_scan.used_ports(cfg), await asyncio.to_thread(links.untouched_ports)
-        return _json({"ports": [{"port": p, "short": p.rsplit("/", 1)[-1], "used_by": used.get(p),
-                                 "untouch": p in skip} for p in await asyncio.to_thread(list_ports)]})
+        ports = await asyncio.to_thread(list_ports)
+        return _json({"ports": [{"port": p, "short": label(p), "used_by": lookup(p, used),
+                                 "untouch": lookup(p, skip)} for p in ports]})
 
     async def devices_untouch(request):
         """Bifat „nu atinge”: portul intră pe lista de excluse și căutările următoare nu-l mai deschid."""
@@ -987,7 +1048,8 @@ def make_app(engine) -> web.Application:
             return _json({"error": "Portul nu mai există."}, 404)
         b = {"type": "uart", "port": port}
         if body.get("on", True):
-            await asyncio.to_thread(links.exclude, b, port.rsplit("/", 1)[-1], "nu atinge (marcat din aplicație)",
+            from .usbports import label
+            await asyncio.to_thread(links.exclude, b, label(port), "nu atinge (marcat din aplicație)",
                                     links.UNTOUCH)
         else:
             await asyncio.to_thread(links.unexclude, b)
@@ -1546,6 +1608,9 @@ def make_app(engine) -> web.Application:
     app.router.add_get("/api/devices/scan", devices_scan_get)
     app.router.add_post("/api/devices/add", devices_add)
     app.router.add_post("/api/devices/{device}/disconnect", device_disconnect)
+    app.router.add_post("/api/devices/{device}/research", device_research_start)
+    app.router.add_get("/api/devices/{device}/research", device_research_get)
+    app.router.add_post("/api/devices/{device}/move", device_move)
     app.router.add_get("/api/devices/excluded", excluded_get)
     app.router.add_post("/api/devices/excluded/allow", excluded_allow)
     app.router.add_get("/api/devices/ports", devices_ports)

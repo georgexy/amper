@@ -497,6 +497,38 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - Teste: `tests/test_daly_links.py` (niciun port/BLE în afara cazurilor 1–2, port USB nou neatins, deconectare fără
   căutare, migrarea, reîncercarea rară pe aceeași legătură, excluse la căutare, API).
 
+## Dispozitivele pe cablu legate de mufa USB (1.1.0-beta.2, în pregătire, cerut 2026-12-05)
+- Motiv: RS485-ul Seplos e CH340 (1a86:7523) fără număr de serie → by-id `usb-1a86_USB_Serial-if00-port0`; un Arduino
+  Uno clonă (tot CH340) primește același nume → Amper putea deschide Arduino-ul (care se resetează). Pe Pi-ul de
+  referință: Seplos pe `…-usb-0:1.4:1.0-port0`, Growatt (Exar 04e2:1410) pe `…-usb-0:1.1:1.0-port0`.
+- `amper/usbports.py` (`DEV`/`SYS` schimbate în teste): `list_ports` = /dev/serial/by-path fără „usbv2-” (varianta
+  aleasă: „usb-”); `location` („1.4”), `info` (din /sys: usb_id vendor:product, serie, produs, interfață), `identity`
+  → config `usb_id` (+ `usb_serial`), `place`/`label` („portul USB 1.4 · CH340”, `ADAPTERS`), `same_name`
+  (adaptoare identice = același by-id), `resolve_by_id` ok|missing|ambiguous, `check` (înainte de deschidere, în
+  `SerialDriver._open`: alt usb_id/serie în mufă sau by-id ambiguu → DriverError, portul NU se deschide), `migrate`,
+  `lookup` (by-id și by-path ale aceluiași tty = același port, pentru „folosit”/„nu atinge”), `is_port`.
+- Mufa fizică (albastră/neagră): NEVERIFICAT → `SOCKETS = {}` (nu se ghicește; căutare web fără sursă sigură).
+  Se completează după ce utilizatorul confirmă ce mufă e 1.1 / 1.4 (apoi 1.2 / 1.3).
+- Migrare: `Engine._migrate_ports_at_start` (la pornire, deci și după actualizare): by-id → by-path + identitate,
+  copia `settings.yaml` și `/etc/amper/config.yaml` în `<state>/config-backup/by-path-<dată>/`, overlay `devices`.
+  Nelegat → rămâne by-id; `Engine.migrate_ports` (din tick, la 30 s, doar dacă mai e vreun by-id) îl mută când apare
+  (`relink`, fără repornire). Ambiguu → rămâne by-id, `check` refuză deschiderea („apasă Caută din nou”).
+- `Engine.relink({id: {port, usb_id, usb_serial}})`: `st.gen += 1`, driver închis și refăcut, `relinked_mono` (tăcerea
+  pentru `retry_delay` se numără de acolo), `st.kick` (citire imediată), overlay salvat. Id/nume/istoric/alerte rămân.
+- Alerte: `Condition.url` (notificare + `active_list`); comm_lost pe cablu: „Verifică dacă adaptorul a fost mutat în
+  alt port USB”, url `/?v=device&id=<id>`; pe port lipsă: „Adaptorul din <portul USB 1.4 · CH340> nu mai e la Pi — …”.
+  `DeviceState.port_label()` în snapshot. app.js: `.al-go` „Vezi dispozitivul ›”, `openDevice(id)` (Setări →
+  Dispozitive conectate sau inactive, rândul evidențiat `.focus` 4 s), `?v=device&id=`.
+- „Caută din nou”: `setup_scan.research(cfg, id)` = grupul de pe același port, tipurile lui, adresele Seplos/PACE,
+  doar porturi libere (nu cel vechi, nu folosite, nu „nu atinge”), primul port cu răspuns. API `POST/GET
+  /api/devices/<id>/research` (job `re_jobs`), `POST /api/devices/<id>/move {port, app_password}` (doar portul găsit,
+  409 altfel) → `relink`, `settings_log` „conexiune”, notificare 🔌. UI: `devRow` (butonul la orice dispozitiv pe
+  cablu, ambele liste), `devResearch`, `reState`, confirmarea „Găsit pe … Îl mut acolo?”, `securePost`.
+- `/api/info` devices: `port_label`; `devLink` îl arată. `sysinfo.ports` și `/api/devices/ports` pe by-path, `short` = label.
+- Teste: `tests/test_usb_ports.py` (Pi fals în tmp: by-path, by-id, /sys): etichete, migrare (+ adaptor apărut mai
+  târziu), două CH340 cu același by-id, alt adaptor în mufă, mutat → alertă → Caută din nou → 3 Seplos mutate, API.
+  NEVERIFICAT pe Pi: căile reale din /sys pe Raspberry Pi OS (structura e cea standard Linux).
+
 ## BMS JK (1.0.0-beta.1, în pregătire; NETESTAT pe un JK real)
 - Cerut 2026-10-27: „configurare pentru majoritatea BMS-urilor” (JK vechi/noi, Daly vechi/noi; cablu și BT). Ordinea:
   JK (prietenii utilizatorului au JK cu modul pe cablu + Bluetooth), apoi PowerCube (BMS Daren, Pylontech RS485;

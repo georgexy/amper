@@ -612,6 +612,10 @@ nav.tabs .nav-now[data-st="fault"] .nic { fill: none; stroke-width: 3.2; width: 
 
 /* alerte: detaliile apar la atingere */
 #al-active .row:has(.det), #al-hist .row:has(.det) { cursor: pointer; }
+#al-active .row .al-go { margin: 6px 0 0; justify-self: start; grid-column: 1 / -1; }
+/* „Caută din nou” (mufa USB): mesajul sub rând și rândul deschis din alertă */
+.bms-row .re-msg { color: var(--text); margin-top: 2px; }
+.list .row.bms-row.focus { box-shadow: inset 0 0 0 2px var(--charge); }
 #al-active .row:has(.det) b::after, #al-hist .row:has(.det) b::after { content: " ›"; color: var(--muted); font-weight: 400; }
 #al-active .row.open b::after, #al-hist .row.open b::after { content: " ⌄"; }
 #set-auto #ua-list { margin-top: 14px; }

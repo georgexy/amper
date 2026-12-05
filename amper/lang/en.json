@@ -883,5 +883,18 @@
  "Portul nu mai există.": "The port no longer exists.",
  "nu atinge (marcat din aplicație)": "do not touch (marked in the app)",
  "respins la căutare (nu e BMS)": "rejected when searching (not a BMS)",
- "exclus (nu se atinge)": "excluded (not touched)"
+ "exclus (nu se atinge)": "excluded (not touched)",
+ "portul USB #": "USB port #",
+ "portul USB # ({})": "USB port # ({})",
+ "Adaptorul din {} nu mai e la Pi — {} nu comunică de # min. Verifică dacă adaptorul a fost mutat în alt port USB": "The adapter in {} is no longer on the Pi — {} not responding for # min. Check whether the adapter was moved to another USB port",
+ "Adaptorul din {} nu mai e la Pi": "The adapter in {} is no longer on the Pi",
+ "Verifică dacă adaptorul a fost mutat în alt port USB": "Check whether the adapter was moved to another USB port",
+ "mai multe adaptoare cu același nume ({}); apasă „Caută din nou” la dispozitiv": "several adapters with the same name ({}); press “Search again” on the device",
+ "în {} e alt adaptor ({}); adaptorul a fost mutat în alt port USB?": "{} has a different adapter ({}); was the adapter moved to another USB port?",
+ "Doar dispozitivele pe cablu se pot căuta din nou.": "Only cable devices can be searched again.",
+ "Caută din nou întâi; portul nu mai e cel găsit.": "Search again first; the port is no longer the one found.",
+ "O altă căutare e în curs.": "Another search is in progress.",
+ "Încerc {}…": "Trying {}…",
+ "{}: mutat pe {}.": "{}: moved to {}.",
+ "Căutarea a eșuat: {}": "The search failed: {}"
 }

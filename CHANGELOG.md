@@ -2,6 +2,23 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.1.0-beta.2 — în pregătire
+- Dispozitivele pe cablu sunt legate de mufa USB în care e băgat adaptorul, nu de numele adaptorului. Două adaptoare
+  fără număr de serie (de ex. RS485-ul unui Seplos și un Arduino Uno clonă, ambele CH340) aveau același nume, iar Amper
+  putea deschide Arduino-ul în locul bateriei.
+- La fiecare dispozitiv pe cablu se vede mufa: „portul USB 1.4 · CH340”. Dacă în mufa lui e băgat alt adaptor, Amper nu
+  îl deschide.
+- Un adaptor mutat în altă mufă: alerta de comunicare spune „verifică dacă adaptorul a fost mutat în alt port USB” și
+  are „Vezi dispozitivul”.
+- Setări → Dispozitive → „Caută din nou” la fiecare dispozitiv pe cablu: îl caută doar pe el (același tip, la adresele
+  lui), doar pe porturile USB libere, fără cele marcate „nu atinge”. Dacă îl găsește, întreabă „Îl mut acolo?”; se
+  schimbă doar legătura (numele, istoricul, alertele și setările rămân). Bateriile de pe același adaptor (de ex. 3 Seplos
+  pe un RS485) se mută împreună.
+- La actualizare, porturile vechi trec singure pe mufa unde e acum adaptorul (cu o copie a configurării vechi). Un
+  adaptor scos rămâne cum era și trece când apare; dacă sunt mai multe adaptoare cu același nume, Amper nu ghicește:
+  dispozitivul cere „Caută din nou”.
+- Ghidul de configurare și „Adaugă dispozitiv” salvează direct mufa.
+
 ## 1.1.0-beta.1 — 2026-12-05
 - Căutarea dispozitivelor doar la cerere: Amper caută BMS-uri și invertoare numai în ghidul de configurare și la
   Setări → „Adaugă dispozitiv” (pe cablu, toate tipurile cunoscute pe porturile USB libere; prin Bluetooth, Daly și JK).

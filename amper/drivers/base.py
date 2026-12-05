@@ -75,6 +75,11 @@ class SerialDriver(Driver):
     def _open(self):
         bus = self._bus
         if bus.ser is None:
+            # alt adaptor în mufa dispozitivului (ex. un Arduino) sau by-id pe mai multe adaptoare: nu se deschide
+            from ..usbports import check
+            why = check(self.port, self.cfg)
+            if why:
+                raise DriverError(why)
             import serial  # importat aici ca simulatorul să meargă și fără pyserial
             bus.ser = serial.Serial(self.port, self.baudrate, timeout=self.timeout,
                                     bytesize=8, parity="N", stopbits=1)
