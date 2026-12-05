@@ -408,6 +408,15 @@ const EN = {
   "Respingi {0}? Nu va mai fi legat automat; poziția lui devine liberă.": "Reject {0}? It will no longer be linked automatically; its slot becomes free.",
   "Respingi {0}? Nu va mai fi legat automat (se poate permite din nou din Setări).": "Reject {0}? It will no longer be linked automatically (it can be allowed again in Settings).",
   "din rețea acum": "from grid now", "rețea # W": "grid # W", "rețea # kW": "grid # kW",
+  // dispozitivele pe cablu legate de mufa USB (2026-12-05)
+  "Căutarea a eșuat.": "The search failed.", "Vezi dispozitivul ›": "See the device ›",
+  "Nu l-am găsit pe porturile USB libere ({0}).": "Not found on the free USB ports ({0}).",
+  "Nu e niciun port USB liber de încercat.": "There is no free USB port to try.",
+  "{0} găsite pe {1}. Le mut acolo?": "{0} found on {1}. Move them there?",
+  "Găsit pe {0}. Îl mut acolo?": "Found on {0}. Move it there?",
+  "{0} găsite pe {1}.": "{0} found on {1}.", "Găsit pe {0}.": "Found on {0}.",
+  "{0}: mutate pe {1}.": "{0}: moved to {1}.", "{0}: mutat pe {1}.": "{0}: moved to {1}.",
+  "portul USB #": "USB port #",
   // căutarea doar la cerere (2026-12-05)
   "Excluse de la căutare": "Excluded from search", "Caută acum": "Search now",
   "1 port sau modul exclus de la căutare": "1 port or module excluded from search",

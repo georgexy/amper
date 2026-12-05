@@ -7,8 +7,8 @@
 <meta name="description" content="Amper transformă un Raspberry Pi în centrul de comandă al instalației tale solare off-grid: fiecare modul și fiecare celulă în timp real, alertă pe telefon când un BMS oprește încărcarea, rapoarte, prognoză și istoric. Fără abonament, datele rămân la tine.">
 <meta property="og:title" content="Amper — fiecare baterie, fiecare celulă, în timp real">
 <meta property="og:description" content="Centrul de comandă al instalației tale solare off-grid, pe un Raspberry Pi. Daly, JK, Seplos, PACE · Growatt, Deye, Voltronic, SRNE.">
-<meta property="og:image" content="https://georgexy.github.io/amper/img/og.jpg">
-<meta property="og:url" content="https://georgexy.github.io/amper/">
+<meta property="og:image" content="https://georgexy.github.io/amper-releases/img/og.jpg">
+<meta property="og:url" content="https://georgexy.github.io/amper-releases/">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#071014">
@@ -872,7 +872,7 @@ if (matchMedia("(prefers-reduced-motion: reduce)").matches) clearInterval(auto);
   const soon = () => { btns.forEach((b) => { b.classList.add("off"); b.querySelector("span").textContent = "Imaginea vine în curând"; });
     note("Prima versiune stabilă e în pregătire."); };
   try {
-    const r = await fetch("https://api.github.com/repos/georgexy/amper/releases/latest");
+    const r = await fetch("https://api.github.com/repos/georgexy/amper-releases/releases/latest");
     const rel = r.ok ? await r.json() : null;
     const img = rel && (rel.assets || []).find((a) => a.name.endsWith(".img.xz"));
     if (!img) return soon();
@@ -887,7 +887,7 @@ if (matchMedia("(prefers-reduced-motion: reduce)").matches) clearInterval(auto);
 // Versiunea de test (beta): imaginea celei mai noi pre-versiuni, doar dacă e mai nouă decât cea stabilă (cerut 2026-11-03)
 (async () => {
   try {
-    const r = await fetch("https://api.github.com/repos/georgexy/amper/releases?per_page=15");
+    const r = await fetch("https://api.github.com/repos/georgexy/amper-releases/releases?per_page=15");
     const all = r.ok ? await r.json() : [];
     const stable = all.find((x) => !x.prerelease && !x.draft);
     const beta = all.find((x) => x.prerelease && !x.draft && (x.assets || []).some((a) => a.name.endsWith(".img.xz")));

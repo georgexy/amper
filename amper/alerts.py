@@ -28,6 +28,7 @@ class Condition:
     notify_clear: bool = True   # trimite și „Rezolvat” când condiția trece
     members: tuple = ()      # dispozitivele cuprinse (alerta „adaptor deconectat”, pe port)
     replaces: tuple = ()     # chei de alerte pe care le înlocuiește: se închid în tăcere
+    url: str = ""            # ce se deschide în aplicație (notificare, „Vezi dispozitivul”); gol = Alerte
 
 
 @dataclass
@@ -113,17 +114,24 @@ def evaluate(snapshot: dict, cfg: dict, now: float) -> list[Condition]:
             by_port.setdefault(devices[d]["port"], []).append(d)
     for port, ids in by_port.items():
         ids.sort()
+        where = devices[ids[0]].get("port_label") or port.rsplit('/', 1)[-1]
         out.append(Condition(f"comm:port:{port}", "comm_lost", None, "critical",
-                             f"Adaptorul {port.rsplit('/', 1)[-1]} e deconectat de la Pi — "
-                             f"{', '.join(names[d] for d in ids)} nu comunică de {int(max(lost[d] for d in ids) // 60)} min",
-                             members=tuple(ids), replaces=tuple(f"comm:{d}" for d in ids)))
+                             f"Adaptorul din {where} nu mai e la Pi — "
+                             f"{', '.join(names[d] for d in ids)} nu comunică de {int(max(lost[d] for d in ids) // 60)} min. "
+                             f"Verifică dacă adaptorul a fost mutat în alt port USB",
+                             members=tuple(ids), replaces=tuple(f"comm:{d}" for d in ids), url=f"/?v=device&id={ids[0]}"))
     for d, age in lost.items():
         if devices[d].get("port_missing"):
             continue
         v = devices[d]
+        from .usbports import is_port
+        cable = is_port(v.get("port"))
         out.append(Condition(f"comm:{d}", "comm_lost", d, "critical",
                              f"{names[d]}: nu mai comunică de {int(age // 60)} min"
-                             + (f" ({v['error']})" if v.get("error") else "")))
+                             + (f" ({v['error']})" if v.get("error") else "")
+                             + (". Verifică dacă adaptorul a fost mutat în alt port USB"
+                                if cable and "alt port USB" not in str(v.get("error") or "") else ""),
+                             url=f"/?v=device&id={d}" if cable else ""))
 
     # --- MOSFET oprit din Amper și uitat așa ---
     forced_min = a.get("mos_forced_minutes", 30)
@@ -337,7 +345,7 @@ class AlertManager:
                 act.db_id = self.db.open_alert(int(now), c.device, c.rule, c.level, c.message, key=c.key)
                 icon = {"critical": "🔴 ", "warning": "🟠 ", "info": "🔔 "}.get(c.level, "🟠 ")
                 self.notifier.send(icon + c.message, title="Amper: alertă",
-                                   priority="high" if c.level == "critical" else "default")
+                                   priority="high" if c.level == "critical" else "default", url=c.url or None)
 
         # histerezis: un nor trecător sau o citire ratată nu resetează / nu închide alerta
         for key in list(self.active):
@@ -421,4 +429,5 @@ class AlertManager:
 
     def active_list(self) -> list[dict]:
         return [dict(key=a.cond.key, rule=a.cond.rule, device=a.cond.device, level=a.cond.level,
-                     message=a.cond.message, since=a.fired_at) for a in self.active.values() if a.fired]
+                     message=a.cond.message, since=a.fired_at, url=a.cond.url or None)
+                for a in self.active.values() if a.fired]

@@ -1,4 +1,8 @@
-# Lansarea unei versiuni Amper: arhivă + manifest semnat Ed25519, publicate ca GitHub Release.
+# Lansarea unei versiuni Amper: arhivă + manifest semnat Ed25519, publicate ca GitHub Release în repo-ul PUBLIC
+# georgexy/amper-releases (de acolo le caută Pi-urile, anonim; sursa, georgexy/amper, devine privată).
+# Secretul RELEASES_TOKEN = token fine-grained doar pentru amper-releases, „Contents: Read and write”.
+# TRANZIȚIE (2026-12-05): versiunea se publică și în georgexy/amper, ca Pi-urile cu programul vechi (care caută
+# acolo) s-o găsească și să treacă singure pe amper-releases. Pasul se scoate după ce georgexy/amper e privat.
 #
 # Cum se lansează (după ce versiunea din amper/__init__.py și CHANGELOG.md sunt pe main):
 #   GitHub → Actions → „Lansează versiunea” → Run workflow   (merge și de pe telefon)
@@ -26,10 +30,32 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  RELEASES_REPO: georgexy/amper-releases
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Tokenul pentru amper-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Lipsește secretul RELEASES_TOKEN (georgexy/amper → Settings → Secrets and variables → Actions): token fine-grained pentru georgexy/amper-releases, Contents: Read and write."
+            exit 1
+          fi
+          code="$(curl -s -o /tmp/r.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$RELEASES_REPO")"
+          if [ "$code" = 401 ]; then
+            echo "::error::Secretul RELEASES_TOKEN nu mai e valabil (a expirat sau a fost revocat). Fă un token nou (GitHub → Settings → Developer settings → Fine-grained tokens, doar $RELEASES_REPO, Contents: Read and write) și pune-l în secretul RELEASES_TOKEN."
+            exit 1
+          fi
+          if [ "$code" != 200 ]; then
+            echo "::error::Tokenul RELEASES_TOKEN nu vede $RELEASES_REPO (HTTP $code). Verifică la token: Repository access → $RELEASES_REPO, Contents: Read and write."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -50,13 +76,18 @@ jobs:
             echo "::error::Tag-ul ${GITHUB_REF_NAME} nu se potrivește cu versiunea din amper/__init__.py ($VER)"
             exit 1
           fi
-          if gh release view "v$VER" >/dev/null 2>&1; then
-            echo "::error::Versiunea v$VER e deja publicată. Mărește __version__ în amper/__init__.py."
+          if GH_TOKEN="$RELEASES_TOKEN" gh release view "v$VER" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            echo "::error::Versiunea v$VER e deja publicată în $RELEASES_REPO. Mărește __version__ în amper/__init__.py."
+            exit 1
+          fi
+          if gh release view "v$VER" >/dev/null 2>&1; then          # TRANZIȚIE: și în georgexy/amper
+            echo "::error::Versiunea v$VER e deja publicată în ${GITHUB_REPOSITORY}. Mărește __version__ în amper/__init__.py."
             exit 1
           fi
           python tools/release.py notes "$VER" > /dev/null
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
 
       - name: Teste
         run: python -m pytest -q
@@ -69,7 +100,19 @@ jobs:
           AMPER_SIGNING_KEY: ${{ secrets.AMPER_SIGNING_KEY }}
           URGENT: ${{ inputs.urgent && '--urgent' || '' }}
 
-      - name: Publicare pe GitHub
+      - name: Publicare în amper-releases
+        run: |
+          VER="${{ steps.ver.outputs.ver }}"
+          PRE=""
+          case "$VER" in *-*) PRE="--prerelease" ;; esac
+          # tag-ul se face pe ramura principală din amper-releases (acolo nu e sursa, doar versiunile)
+          gh release create "v$VER" dist/amper-*.tar.gz dist/manifest.json dist/manifest.json.sig \
+            --repo "$RELEASES_REPO" --title "Amper $VER" --notes-file dist/notes.md $PRE
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
+      # TRANZIȚIE: de scos după ce georgexy/amper e privat (Pi-urile vechi caută aici versiunea care le mută)
+      - name: Publicare și în georgexy/amper (tranziție)
         run: |
           VER="${{ steps.ver.outputs.ver }}"
           PRE=""

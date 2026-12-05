@@ -193,7 +193,7 @@ rotița → **Adaugă dispozitiv**. În rest nu deschide niciun port serial și 
   fiecare citire în primele 2 ore, apoi la 30 s, iar după 6 ore la 2 minute.
 - **Deconectează** (fișa bateriei sau „Dispozitive inactive”) îl scoate din configurare; istoricul rămâne. Îl poți
   adăuga din nou din „Adaugă dispozitiv”.
-- Poți fixa și manual legătura, în config: `port: /dev/serial/by-id/...` (cablu) sau `ble: AA:BB:CC:DD:EE:FF`
+- Poți fixa și manual legătura, în config: `port: /dev/serial/by-path/...` (cablu, mufa USB) sau `ble: AA:BB:CC:DD:EE:FF`
   (Bluetooth). `amper scan` arată și modulele Bluetooth din jur. O poziție cu `port: auto` e completată doar de
   `install.sh`; altfel rămâne neconfigurată și nu se citește.
 
@@ -203,7 +203,9 @@ rotița → **Adaugă dispozitiv**. În rest nu deschide niciun port serial și 
   Dacă la Daly ai modul Bluetooth pe același port UART, cablul către Pi nu primește răspuns. Ori scoți Bluetooth-ul, ori folosești un splitter.
 - **Seplos:** verifică pe care port e legat (pe RS485, nu pe CAN), baudrate-ul (19200 sau 9600) și adresa din DIP switch.
 - **Growatt:** folosește același cablu cu care mergea SolarAssistant.
-- Vezi și `ls -l /dev/serial/by-id/`. Fiecare cablu trebuie să apară acolo.
+- Vezi și `ls -l /dev/serial/by-path/`. Fiecare cablu trebuie să apară acolo, după mufa în care e băgat.
+- Ai mutat un adaptor în altă mufă USB? Dispozitivul nu mai comunică; în aplicație: Setări → Dispozitive →
+  **Caută din nou** la el. Amper îl caută doar pe porturile libere și te întreabă înainte să-l mute.
 
 ## 8. Ce trebuie verificat la prima pornire
 
@@ -301,7 +303,8 @@ python -m pytest
 **Lansarea unei versiuni:** se mărește `__version__` în `amper/__init__.py` și se scrie secțiunea ei în
 `CHANGELOG.md` (în română, apare în aplicație), apoi GitHub → Actions → **Lansează versiunea** → *Run workflow*.
 Workflow-ul rulează testele, construiește `amper-<ver>.tar.gz` + `manifest.json`, le semnează cu cheia din secretul
-`AMPER_SIGNING_KEY` și le publică ca GitHub Release. O versiune `x.y.z-beta.N` iese ca pre-release (canalul beta).
+`AMPER_SIGNING_KEY` și le publică ca GitHub Release în repo-ul public `georgexy/amper-releases` (de acolo le caută
+Pi-urile; secretul `RELEASES_TOKEN`). O versiune `x.y.z-beta.N` iese ca pre-release (canalul beta).
 
 **Cheia de semnare (o singură dată):** `python tools/release.py keygen` pe laptop. Cheia privată → GitHub, repo →
 Settings → Secrets and variables → Actions → secretul `AMPER_SIGNING_KEY` (și o copie într-un loc sigur); cheia

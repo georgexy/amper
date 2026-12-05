@@ -125,10 +125,9 @@ def cmd_simulate(args) -> None:
 
 # ------------------------- scanare porturi -------------------------
 def list_ports() -> list[str]:
-    ports = sorted(glob.glob("/dev/serial/by-id/*"))
-    if not ports:
-        ports = sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
-    return ports
+    """Porturile USB-serial după mufa fizică (/dev/serial/by-path), vezi usbports.py (cerut 2026-12-05)."""
+    from .usbports import list_ports as by_path
+    return by_path()
 
 
 def probe(port: str, only: set[str] | None = None, addresses=None) -> list[str]:
@@ -248,12 +247,13 @@ def cmd_autoconfig(args) -> None:
     înlocuiesc blocul Seplos neconfigurat cu câte un bloc pentru fiecare pachet."""
     import re
     from .links import untouched_ports
+    from .usbports import lookup
     path = args.config
     text = open(path, encoding="utf-8").read()
     found: dict[str, list[tuple[str, dict]]] = {}
     skip = untouched_ports()
     for p in list_ports():
-        if p in skip:
+        if lookup(p, skip):
             print(f"  {p} → exclus (nu se atinge)")
             continue
         res = probe(p)

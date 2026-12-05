@@ -40,11 +40,22 @@ class DeviceState:
         self.restart_until: float | None = None   # repornit din Amper: fără „nu comunică” până atunci (max. 2 min)
         self.forced: dict[str, float] = {}       # MOSFET oprit din Amper: {"chg"|"dsg": momentul opririi}
         self.cells_n: int | None = None          # ultimul număr de celule văzut (Bluetooth-ul pierde uneori celule)
+        self.relinked_mono: float | None = None  # mutat pe alt port USB („Caută din nou”): de acolo se numără tăcerea
+        self.kick: asyncio.Event | None = None   # trezește bucla de citire (după mutare se citește imediat)
 
     def port_missing(self) -> bool:
         """Portul serial din config nu mai există (adaptorul USB scos din Pi)."""
         port = str(self.cfg.get("port") or "")
-        return port.startswith("/dev/") and not os.path.exists(port)
+        from .usbports import is_port
+        return is_port(port) and not os.path.exists(port)
+
+    def port_label(self) -> str | None:
+        """Mufa USB pe înțeles („portul USB 1.4 · CH340”), pentru alerte și ecrane; None la Bluetooth/simulare."""
+        port = str(self.cfg.get("port") or "")
+        from .usbports import is_port, label
+        if not is_port(port):
+            return None
+        return label(port, self.cfg)
 
     def nominal_voltage(self) -> float:
         """Tensiunea nominală a pachetului, pentru kWh: `nominal_voltage` din config, altfel celule × 3,2 V (LiFePO4),
@@ -71,7 +82,10 @@ class DeviceState:
         2 ore fără răspuns, apoi la 30 s, iar după 6 ore la 2 minute."""
         if self.error is None:
             return interval
-        silent = mono - (self.last_ok_mono if self.last_ok_mono is not None else started_mono)
+        since = self.last_ok_mono if self.last_ok_mono is not None else started_mono
+        if self.relinked_mono is not None:
+            since = max(since, self.relinked_mono)
+        silent = mono - since
         for limit, delay in RETRY_STEPS:
             if silent < limit:
                 return max(interval, delay)
@@ -91,6 +105,7 @@ class DeviceState:
         return dict(id=self.cfg["id"], name=self.cfg.get("name", self.cfg["id"]), type=self.cfg["type"],
                     kind=self.driver.kind, reading=r, last_ok=self.last_ok, error=self.error, ok_age=age,
                     connected=self.connected, port=self.cfg.get("port"), port_missing=self.port_missing(),
+                    port_label=self.port_label(),
                     stale=age is None or age > stale_after,
                     capacity_ah=self.cfg.get("capacity_ah") or (r or {}).get("capacity_ah"),
                     restarting=bool(self.restart_until and now < self.restart_until), forced=dict(self.forced),
@@ -119,6 +134,8 @@ class Engine:
                     save_overlay(cfg, {"devices": [d for d in moved if not d["type"].startswith("sim_")]})
                 except Exception as e:
                     log.warning("legăturile mutate nu s-au putut salva: %s", e)
+            # porturile pe cablu: din /dev/serial/by-id în mufa fizică /dev/serial/by-path (cerut 2026-12-05)
+            self._migrate_ports_at_start(cfg, state_dir)
             if self.notifier.webpush is None:
                 try:
                     from .webpush import WebPush, public_url
@@ -319,6 +336,7 @@ class Engine:
         loop = asyncio.get_running_loop()
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"citire-{st.cfg['id']}")
         pending = None
+        st.kick = asyncio.Event()
         while True:
             t0 = time.monotonic()
             try:
@@ -367,7 +385,11 @@ class Engine:
             if delay != getattr(st, "_delay", interval) and delay > interval:
                 log.info("%s: nu răspunde; încerc din nou la %d s, pe aceeași legătură", st.cfg["id"], delay)
             st._delay = delay
-            await asyncio.sleep(max(0.2, delay - (time.monotonic() - t0)))
+            try:                                    # mutat pe alt port: citire imediată, nu după pauza lungă
+                await asyncio.wait_for(st.kick.wait(), timeout=max(0.2, delay - (time.monotonic() - t0)))
+            except asyncio.TimeoutError:
+                pass
+            st.kick.clear()
 
     async def tick_loop(self) -> None:
         """Evaluează alertele și trimite starea către aplicații (WebSocket)."""
@@ -375,6 +397,7 @@ class Engine:
             await asyncio.sleep(self.cfg["poll_interval"])
             self.check_clock()
             self.expire_devices()
+            self.migrate_ports()
             try:
                 self.soc.save()
                 from . import capacity
@@ -621,6 +644,97 @@ class Engine:
         await asyncio.gather(*tasks)
 
     # ---------------- deconectare din aplicație ----------------
+    # ---------------- porturile pe cablu: mufa USB fizică (cerut 2026-12-05) ----------------
+    def _migrate_ports_at_start(self, cfg: dict, state_dir: str) -> None:
+        """La pornire (deci și după actualizare): porturile /dev/serial/by-id din config → mufa /dev/serial/by-path
+        unde e acum fiecare adaptor, cu o copie a config-ului vechi. Adaptorul nelegat acum rămâne by-id; by-id cu mai
+        multe adaptoare identice nu se mută (vezi usbports.migrate)."""
+        from . import usbports
+        new, notes = usbports.migrate([d for d in cfg["devices"]])
+        for n in notes:
+            log.info("porturi USB: %s", n)
+        if new is None:
+            return
+        self._backup_config(cfg, state_dir)
+        cfg["devices"] = new
+        self._save_devices(cfg)
+
+    def _backup_config(self, cfg: dict, state_dir: str) -> None:
+        import shutil
+        from .config import overlay_path
+        dest = os.path.join(state_dir, "config-backup", time.strftime("by-path-%Y%m%d-%H%M%S"))
+        try:
+            os.makedirs(dest, exist_ok=True)
+            for src in (overlay_path(cfg), "/etc/amper/config.yaml"):
+                if src and os.path.isfile(src) and os.access(src, os.R_OK):
+                    shutil.copy2(src, os.path.join(dest, os.path.basename(src)))
+            log.info("porturi USB: copia config-ului vechi în %s", dest)
+        except OSError as e:
+            log.warning("porturi USB: copia config-ului nu s-a putut face: %s", e)
+
+    @staticmethod
+    def _save_devices(cfg: dict) -> None:
+        try:
+            from .config import save_overlay
+            real = [d for d in cfg["devices"] if not d["type"].startswith("sim_")]
+            if real:
+                save_overlay(cfg, {"devices": real})
+        except Exception as e:
+            log.warning("dispozitivele nu s-au putut salva: %s", e)
+
+    def migrate_ports(self, force: bool = False) -> list[str]:
+        """În timpul funcționării: un adaptor by-id care apare abia acum se mută în mufa lui (la cel mult 30 s)."""
+        from . import usbports
+        if not any(usbports.is_by_id(d.get("port")) for d in self.cfg["devices"]):
+            return []
+        now = time.monotonic()
+        if not force and now - getattr(self, "_ports_checked", 0) < 30:
+            return []
+        self._ports_checked = now
+        new, notes = usbports.migrate([dict(d) for d in self.cfg["devices"]])
+        if new is None:
+            return []
+        old = {d["id"]: d for d in self.cfg["devices"]}
+        moved = {}
+        for d in new:
+            if d.get("port") != old[d["id"]].get("port") or d.get("usb_id") != old[d["id"]].get("usb_id"):
+                moved[d["id"]] = {k: d[k] for k in ("port", "usb_id", "usb_serial") if d.get(k)}
+        if self.cfg["database"] != ":memory:":
+            self._backup_config(self.cfg, os.path.dirname(os.path.abspath(self.cfg["database"])))
+        self.relink(moved)
+        for n in notes:
+            log.info("porturi USB: %s", n)
+        return list(moved)
+
+    def relink(self, changes: dict[str, dict], save: bool = True) -> None:
+        """Mută dispozitivele pe alt port (cu identitatea adaptorului), fără repornirea serviciului. Id-ul, numele,
+        istoricul, alertele și setările rămân; doar legătura se schimbă. `changes` = {id: {port, usb_id, usb_serial}}."""
+        from .drivers import make_driver
+        for dev_id, upd in changes.items():
+            d = next((x for x in self.cfg["devices"] if x["id"] == dev_id), None)
+            if d is None:
+                continue
+            for k in ("usb_id", "usb_serial"):
+                d.pop(k, None)
+            d.update(upd)
+            st = self.devices.get(dev_id)
+            if st is None:
+                continue
+            st.gen += 1                          # o citire pornită pe portul vechi nu mai contează
+            try:
+                st.driver.close()
+            except Exception:
+                pass
+            st.cfg = d
+            st.driver = make_driver(d, self.cfg["devices"])
+            st.error, st.errors = None, 0
+            st.relinked_mono = time.monotonic()
+            if st.kick is not None:
+                st.kick.set()
+        if save:
+            self._save_devices(self.cfg)
+        self._push(self.snapshot())
+
     def disconnect_device(self, dev_id: str, reason: str = "deconectat din aplicație") -> dict:
         """Amper nu mai citește BMS-ul și nu mai dă alerte pentru el, fără repornirea serviciului: dispozitivul e scos
         din config (orice tip). Nu se caută nimic în locul lui; istoricul rămâne în baza de date. Se poate adăuga din

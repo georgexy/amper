@@ -24,7 +24,7 @@ Alte BMS-uri sau invertoare (de ex. Daly cu aplicația nouă, JBD, Deye): deocam
 
 ## 2. Scrii cardul (pe calculator)
 
-1. Descarcă imaginea: **[Releases](https://github.com/georgexy/amper/releases/latest)** → fișierul
+1. Descarcă imaginea: **[Releases](https://github.com/georgexy/amper-releases/releases/latest)** → fișierul
    `amper-<versiune>.img.xz` (~0,6 GB). Nu trebuie dezarhivat.
 2. Instalează **Raspberry Pi Imager** de pe [raspberrypi.com/software](https://www.raspberrypi.com/software/).
 3. În Imager: *Choose Device* → Pi-ul tău; *Choose OS* → la final, **Use custom** → fișierul descărcat;

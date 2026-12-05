@@ -62,7 +62,7 @@ def watch(monkeypatch, tmp_path):
     monkeypatch.setattr(serial, "Serial", fake_serial)
     import glob as glob_mod
     real_glob = glob_mod.glob
-    monkeypatch.setattr(glob_mod, "glob", lambda pat: list(seen["ports"]) if pat.startswith("/dev/serial/by-id")
+    monkeypatch.setattr(glob_mod, "glob", lambda pat: list(seen["ports"]) if pat.startswith("/dev/serial/by-path")
                         else real_glob(pat))
     links.set_state_dir(str(tmp_path))
     return seen
@@ -227,8 +227,8 @@ def test_migration_from_daly_auto_json(tmp_path, watch, fake_ble):
 def test_search_skips_excluded_ports_and_modules(tmp_path, watch, monkeypatch):
     from amper import __main__ as cli
     from amper import setup_scan
-    watch["ports"][:] = ["/dev/serial/by-id/usb-arduino", "/dev/serial/by-id/usb-growatt", "/dev/serial/by-id/usb-folosit"]
-    links.exclude({"type": "uart", "port": "/dev/serial/by-id/usb-arduino"}, "usb-arduino", "nu atinge", links.UNTOUCH)
+    watch["ports"][:] = ["/dev/serial/by-path/usb-arduino", "/dev/serial/by-path/usb-growatt", "/dev/serial/by-path/usb-folosit"]
+    links.exclude({"type": "uart", "port": "/dev/serial/by-path/usb-arduino"}, "usb-arduino", "nu atinge", links.UNTOUCH)
     links.exclude({"type": "ble", "ble": "EE:01", "name": "DL-E0E1"}, "egalizator", "respins")
     probed = []
 
@@ -237,9 +237,9 @@ def test_search_skips_excluded_ports_and_modules(tmp_path, watch, monkeypatch):
         return ['growatt_spf {"baudrate": 9600}'] if port.endswith("growatt") else []
     monkeypatch.setattr(cli, "probe", probe)
     monkeypatch.setattr(setup_scan, "live_check", lambda item: {})
-    cfg = {"devices": [{"id": "x", "name": "X", "type": "seplos", "port": "/dev/serial/by-id/usb-folosit"}]}
+    cfg = {"devices": [{"id": "x", "name": "X", "type": "seplos", "port": "/dev/serial/by-path/usb-folosit"}]}
     res = setup_scan.scan(cfg, ble_seconds=0)
-    assert probed == ["/dev/serial/by-id/usb-growatt"]
+    assert probed == ["/dev/serial/by-path/usb-growatt"]
     results = {p["short"]: p["result"] for p in res["ports"]}
     assert results["usb-arduino"] == "exclus (nu se atinge)" and results["usb-folosit"] == "folosit de X"
     assert [f["type"] for f in res["found"]] == ["growatt_spf"]
@@ -260,26 +260,26 @@ def test_build_devices_daly_needs_a_link():
 
 def test_api_ports_untouch_and_no_background_search(tmp_path, watch):
     from tests.test_security_setup import run
-    watch["ports"][:] = ["/dev/serial/by-id/usb-arduino", "/dev/serial/by-id/usb-seplos"]
+    watch["ports"][:] = ["/dev/serial/by-path/usb-arduino", "/dev/serial/by-path/usb-seplos"]
 
     async def steps(c, eng, n):
         p0 = await (await c.get("/api/devices/ports")).json()
-        on = await (await c.post("/api/devices/untouch", json={"port": "/dev/serial/by-id/usb-arduino"})).json()
+        on = await (await c.post("/api/devices/untouch", json={"port": "/dev/serial/by-path/usb-arduino"})).json()
         ex = await (await c.get("/api/devices/excluded")).json()
-        off = await (await c.post("/api/devices/untouch", json={"port": "/dev/serial/by-id/usb-arduino", "on": False})).json()
+        off = await (await c.post("/api/devices/untouch", json={"port": "/dev/serial/by-path/usb-arduino", "on": False})).json()
         bad = await c.post("/api/devices/untouch", json={"port": "/dev/ttyNU"})
         gone = [(await c.post("/api/daly/search")).status, (await c.get("/api/daly/found")).status]
         info = await (await c.get("/api/info")).json()
         return p0, on, ex, off, bad.status, gone, info
     p0, on, ex, off, bad, gone, info = run({"devices": [
         {"id": "inv", "name": "Growatt", "type": "sim_growatt"},
-        {"id": "seplos1", "name": "Seplos 1", "type": "seplos", "port": "/dev/serial/by-id/usb-seplos", "capacity_ah": 100},
+        {"id": "seplos1", "name": "Seplos 1", "type": "seplos", "port": "/dev/serial/by-path/usb-seplos", "capacity_ah": 100},
         {"id": "daly1", "name": "Daly 1", "type": "daly", "port": "auto", "capacity_ah": 105}]}, steps, tmp_path)
     by = {p["short"]: p for p in p0["ports"]}
     assert by["usb-seplos"]["used_by"] == "Seplos 1" and not by["usb-arduino"]["untouch"]
     assert {p["short"]: p["untouch"] for p in on["ports"]}["usb-arduino"] is True
-    assert ex["items"][0]["kind"] == "untouch" and ex["items"][0]["keys"] == ["uart:/dev/serial/by-id/usb-arduino"]
+    assert ex["items"][0]["kind"] == "untouch" and ex["items"][0]["keys"] == ["uart:/dev/serial/by-path/usb-arduino"]
     assert not {p["short"]: p["untouch"] for p in off["ports"]}["usb-arduino"]
     assert bad == 404 and all(s in (404, 405) for s in gone)
     assert [d["id"] for d in info["devices"]] == ["inv", "seplos1"]          # daly1 fără legătură: nu se afișează
-    assert watch["ble_scans"] == 0 and "/dev/serial/by-id/usb-arduino" not in watch["opened"]
+    assert watch["ble_scans"] == 0 and "/dev/serial/by-path/usb-arduino" not in watch["opened"]

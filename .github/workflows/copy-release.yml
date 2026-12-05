@@ -1,0 +1,53 @@
+# Copiază o versiune deja publicată în georgexy/amper (toate fișierele: arhiva, manifestul semnat, imaginea SD) în
+# repo-ul public georgexy/amper-releases, cu aceleași note și același tip (stabilă / pre-release). Fișierele nu se
+# refac, deci semnătura rămâne cea originală.
+#   GitHub → Actions → „Copiază o versiune în amper-releases” → Run workflow → tag-ul (ex. v1.0.0).
+# Făcut pentru mutarea versiunilor în amper-releases (2026-12-05); secretul RELEASES_TOKEN (Contents: Read and write).
+name: Copiază o versiune în amper-releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag-ul versiunii din georgexy/amper (ex. v1.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  RELEASES_REPO: georgexy/amper-releases
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tokenul pentru amper-releases
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::Lipsește secretul RELEASES_TOKEN (token fine-grained pentru $RELEASES_REPO, Contents: Read and write)."; exit 1; }
+          code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$RELEASES_REPO")"
+          [ "$code" != 401 ] || { echo "::error::Secretul RELEASES_TOKEN nu mai e valabil (a expirat sau a fost revocat). Fă un token nou pentru $RELEASES_REPO (Contents: Read and write) și pune-l în secretul RELEASES_TOKEN."; exit 1; }
+          [ "$code" = 200 ] || { echo "::error::Tokenul RELEASES_TOKEN nu vede $RELEASES_REPO (HTTP $code)."; exit 1; }
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
+      - name: Copiază
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "::error::Tag-ul trebuie să arate ca v1.0.0"; exit 1 ;; esac
+          if GH_TOKEN="$RELEASES_TOKEN" gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            echo "::error::$TAG există deja în $RELEASES_REPO."; exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > rel.json
+          jq -r .body rel.json > notes.md
+          PRE=""; [ "$(jq -r .prerelease rel.json)" = true ] && PRE="--prerelease"
+          mkdir files
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir files
+          ls -l files
+          (cd files && for s in *.sha256; do [ -e "$s" ] && sha256sum -c "$s"; done; true)
+          GH_TOKEN="$RELEASES_TOKEN" gh release create "$TAG" files/* --repo "$RELEASES_REPO" \
+            --title "$(jq -r .name rel.json)" --notes-file notes.md $PRE
+          echo "Copiat $TAG în $RELEASES_REPO" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}

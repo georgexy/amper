@@ -34,7 +34,9 @@ wifi_setup:
 
 # ------------------------------------------------------------
 #  Dispozitive
-#  port: folosiți căile /dev/serial/by-id/... (nu se schimbă la repornire).
+#  port: folosiți căile /dev/serial/by-path/... = mufa USB în care e adaptorul (nu se schimbă la repornire; două
+#        adaptoare fără număr de serie, ex. CH340, au același nume în by-id, dar mufe diferite). Un by-id vechi e mutat
+#        singur în by-path la pornire, dacă adaptorul e legat și e singurul cu acel nume.
 #        Comanda  `amper scan`  le găsește și vă spune ce e pe fiecare.
 #  capacity_ah: capacitatea modulului — folosită pentru SOC-ul total al băncii.
 #  nominal_voltage: tensiunea nominală (V), pentru kWh; implicit celule × 3,2 V (LiFePO4), altfel 51,2 V.
@@ -43,7 +45,7 @@ wifi_setup:
 #  Daly — trei variante de legătură:
 #    port: auto                          de completat: install.sh caută o singură dată (cablu USB sau modul
 #                                        Bluetooth „DL-...”) și scrie aici legătura găsită
-#    port: /dev/serial/by-id/usb-...     cablu USB-UART anume
+#    port: /dev/serial/by-path/...       cablu USB-UART anume (mufa lui)
 #    ble: AA:BB:CC:DD:EE:FF              modul Bluetooth anume (adresa sau numele, ex. DL-XXXXXXXXXXXX)
 #  Serviciul nu caută singur: o poziție rămasă „auto” sau REPLACE-... e neconfigurată (nu se citește, nu se
 #  afișează, fără alerte). Dispozitivele se caută doar în ghidul de configurare și la Setări → „Adaugă dispozitiv”.
@@ -80,7 +82,7 @@ devices:
   # - id: pace1
   #   name: "PowerCube 1"
   #   type: pace
-  #   port: /dev/serial/by-id/usb-...
+  #   port: /dev/serial/by-path/...
   #   baudrate: 9600       # implicit la PowerCube
   #   address: 0           # DIP switch: 0 = modulul principal, 1–15 = celelalte
   #   protocol: auto       # 25 (PACE nou), 20 (Pylon) sau auto: se află singur la prima citire

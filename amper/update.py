@@ -230,6 +230,20 @@ def restore_data(src: str, db_path: str, etc_dir: str, data_dir: str) -> None:
         _chown_like(d, data_dir)
 
 
+# ---------------------------------------------------------------- de unde vin versiunile
+# Versiunile publicate stau în repo-ul public georgexy/amper-releases (2026-12-05: sursa, georgexy/amper, devine
+# privată, iar Pi-urile caută anonim prin API-ul GitHub Releases). Un config care scrie explicit repo-ul vechi e mutat.
+RELEASES_REPO = "georgexy/amper-releases"
+OLD_REPOS = {"georgexy/amper"}
+
+
+def release_repo(repo: str | None) -> str:
+    r = str(repo or "").strip().strip("/")
+    if not r or r.lower() in OLD_REPOS:
+        return RELEASES_REPO
+    return r
+
+
 # ---------------------------------------------------------------- updater-ul
 class Updater:
     def __init__(self, cfg: dict, *, opt_dir="/opt", link="/opt/amper", etc_dir="/etc/amper",
@@ -237,7 +251,7 @@ class Updater:
                  fetch=None, run=None, health=None, notify=None, clock=time.time, ping=None, svc_state=None,
                  boot_dirs=("/boot/firmware", "/boot")):
         u = cfg.get("update") or {}
-        self.repo = u.get("repo") or "georgexy/amper"
+        self.repo = release_repo(u.get("repo"))
         self.channel = u.get("channel") or "stable"
         self.check_days = float(u.get("check_days") or 7)
         self.port = int((cfg.get("web") or {}).get("port") or 8080)

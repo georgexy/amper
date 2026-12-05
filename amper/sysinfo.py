@@ -4,7 +4,6 @@ Toate citirile sunt fără drepturi speciale (rulează ca utilizatorul amper); c
 """
 from __future__ import annotations
 
-import glob
 import json
 import os
 import shutil
@@ -114,10 +113,11 @@ def ports(engine) -> list[dict]:
         if port:
             used.setdefault(os.path.realpath(port) if os.path.exists(port) else port, []).append(
                 st.cfg.get("name", k))
+    from .usbports import label, list_ports        # după mufa USB (by-path), cerut 2026-12-05
     out = []
-    for p in sorted(glob.glob("/dev/serial/by-id/*")):
+    for p in list_ports():
         real = os.path.realpath(p)
-        out.append(dict(port=os.path.basename(p), dev=os.path.basename(real), used_by=used.get(real, [])))
+        out.append(dict(port=label(p), dev=os.path.basename(real), used_by=used.get(real, [])))
     return out
 
 

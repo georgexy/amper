@@ -56,6 +56,8 @@ function alertText(m, key) {
   return `<span data-ak="${esc(key)}"><b>${esc(short)}</b>${det ? `<small class="det" ${open ? "" : "hidden"}>${esc(det)}</small>` : ""}</span>`;
 }
 document.addEventListener("click", (e) => {
+  const go = e.target.closest(".al-go");
+  if (go) return openNotifUrl(go.dataset.url);
   const row = e.target.closest("#al-active .row, #al-hist .row");
   const det = row && $(".det", row);
   if (!det) return;
@@ -121,6 +123,7 @@ async function boot() {
   if (v === "night") { show("report"); history.replaceState(null, "", location.pathname); }
   if (v === "forecast") { show("forecast"); history.replaceState(null, "", location.pathname); }
   if (v === "capacity") { show("capacity"); history.replaceState(null, "", location.pathname); }
+  if (v === "device") { openDevice(new URLSearchParams(location.search).get("id")); history.replaceState(null, "", location.pathname); }
   $("#set-about-sub").textContent = `Amper ${isPro() ? "Pro" : "Lite"} ${state.info.version || ""} · actualizări, Pi-ul`;
   setInterval(tickConn, 1000);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -1647,6 +1650,7 @@ const DEV_TYPE = { daly: "Daly", jk: "JK", sim_daly: "Daly (simulat)", seplos: "
   growatt_spf: "Growatt SPF", deye: "Deye", voltronic: "Easun / Voltronic", srne: "Easun SMG / SRNE", sim_growatt: "Growatt (simulat)" };
 function devLink(info, d) {
   const live = d.reading?.raw?.link;                          // Daly: legătura găsită („Bluetooth AA:…”, „cablu …”)
+  if (info.port_label) return info.port_label;                // mufa USB: „portul USB 1.4 · CH340” (cerut 2026-12-05)
   if (live) return live.replace(/\/dev\/serial\/by-id\//, "");
   if (info.ble) return `Bluetooth ${info.ble}`;
   const port = String(info.port || "");
@@ -1660,10 +1664,14 @@ function devRow(x, devs, actions = false) {
   const addr = x.address == null ? "" : x.type === "daly" ? `adresa 0x${Number(x.address).toString(16).toUpperCase()}`
     : `adresa ${x.address}`;
   const parts = [addr, devLink(x, d), x.baudrate ? `${x.baudrate} baud` : "", x.capacity_ah ? `${num(x.capacity_ah, 0)} Ah` : ""];
-  // în „Dispozitive inactive”: „Deconectează” (Amper nu-l mai citește; nu caută nimic în locul lui)
-  const act = actions && x.kind === "pack" ? `<button class="btn sm danger" data-disc="${esc(x.id)}">Deconectează</button>` : "";
-  return `<div class="row bms-row ${cls === "warning" ? "warning" : ""}"><span><b>${esc(x.name)}</b>
-    <small>${esc(parts.filter(Boolean).join(" · "))}</small></span>
+  // „Caută din nou” (doar pe cablu): același tip, pe porturile USB libere, la cerere; în „Dispozitive inactive”
+  // și „Deconectează” (Amper nu-l mai citește; nu caută nimic în locul lui)
+  const cable = String(x.port || "").startsWith("/dev/") && !x.type.startsWith("sim_");
+  const act = (cable ? `<button class="btn sm" data-research="${esc(x.id)}">Caută din nou</button>` : "")
+    + (actions && x.kind === "pack" ? `<button class="btn sm danger" data-disc="${esc(x.id)}">Deconectează</button>` : "");
+  const re = reState[x.id];
+  return `<div class="row bms-row ${cls === "warning" ? "warning" : ""} ${devFocus === x.id ? "focus" : ""}" data-dev="${esc(x.id)}"><span><b>${esc(x.name)}</b>
+    <small>${esc(parts.filter(Boolean).join(" · "))}</small>${re?.msg ? `<small class="re-msg">${esc(re.msg)}</small>` : ""}</span>
     <span class="bms-st ${cls}">${st}</span>${act ? `<span class="row-act">${act}</span>` : ""}</div>`;
 }
 function devSection(title, infos, devs, actions = false) {
@@ -1694,6 +1702,52 @@ function renderDaly() {
   const fInv = inv.filter((x) => !on(x)), fBms = bms.filter((x) => !on(x));
   $("#dev-off-list").innerHTML = devSection(fInv.length > 1 ? "Invertoare" : "Invertor", fInv, devs) + devSection("BMS-uri", fBms, devs, true);
   $$("#dev-off-list [data-disc]").forEach((b) => (b.onclick = () => devDisconnect(b.dataset.disc)));
+  $$("#daly-list [data-research], #dev-off-list [data-research]").forEach((b) => {
+    b.disabled = !!reState[b.dataset.research]?.running;
+    b.onclick = () => devResearch(b.dataset.research);
+  });
+}
+/* „Caută din nou” (cerut 2026-12-05): un dispozitiv pe cablu mutat în altă mufă USB. Pi-ul încearcă doar tipul lui,
+   pe porturile USB libere; dacă îl găsește, întreabă înainte să-l mute (cu cele de pe același adaptor). */
+const reState = {};
+let devFocus = null;
+async function devResearch(id) {
+  const name = (state.info?.devices || []).find((x) => x.id === id)?.name || id;
+  const set = (msg, running = false) => { reState[id] = { msg, running }; renderDaly(); };
+  set(t("Caut…"), true);
+  let j;
+  try {
+    j = await api(`/api/devices/${encodeURIComponent(id)}/research`, jsonPost({}));
+    while (j.state === "running") {
+      set(j.message || t("Caut…"), true);
+      await new Promise((r) => setTimeout(r, 1000));
+      j = await api(`/api/devices/${encodeURIComponent(id)}/research`);
+    }
+  } catch (e) { return set(e.message || t("Pi-ul nu răspunde.")); }
+  if (j.state === "failed" || j.error) return set(j.message || j.error || t("Căutarea a eșuat."));
+  if (!j.found) return set(j.tried?.length ? tf("Nu l-am găsit pe porturile USB libere ({0}).", j.tried.join(", "))
+    : t("Nu e niciun port USB liber de încercat."));
+  const many = (j.names || []).length > 1;
+  const ask = many ? tf("{0} găsite pe {1}. Le mut acolo?", j.names.join(", "), j.label) : tf("Găsit pe {0}. Îl mut acolo?", j.label);
+  set(many ? tf("{0} găsite pe {1}.", j.names.join(", "), j.label) : tf("Găsit pe {0}.", j.label));
+  if (!confirm(ask)) return;
+  try {
+    const { r, j: m } = await securePost(`/api/devices/${encodeURIComponent(id)}/move`, { port: j.port });
+    if (!r.ok) throw new Error(m.error || "Nu a mers.");
+    reState[id] = null;
+    toast(many ? tf("{0}: mutate pe {1}.", j.names.join(", "), m.label) : tf("{0}: mutat pe {1}.", name, m.label));
+  } catch (e) { if (e.message !== "Anulat.") set(e.message || t("Pi-ul nu răspunde.")); return; }
+  try { state.info = await api("/api/info"); } catch {}
+  renderDaly();
+}
+// legătura din alertă / notificare („Vezi dispozitivul”): Setări → Dispozitive, cu rândul lui
+function openDevice(id) {
+  devFocus = id || null;
+  show("settings");
+  const d = state.snap?.devices?.[id];
+  showPanel(d && d.connected && !d.stale ? "daly" : "devoff");
+  requestAnimationFrame(() => $(`[data-dev="${id}"]`)?.scrollIntoView({ block: "center" }));
+  setTimeout(() => { devFocus = null; renderDaly(); }, 4000);
 }
 // Amper caută doar la cerere: „Caută acum” duce la „Adaugă dispozitiv” (cerut 2026-12-05)
 $("#daly-search").onclick = () => showPanel("devadd");
@@ -2327,7 +2381,7 @@ function renderUpdate() {
   $("#up-beta").checked = r.channel === "beta";
   const last = r.last_check ? `${dateTime(r.last_check)} (${r.last_check_auto ? "automat" : "manual"})` : "niciodată";
   $("#up-now").innerHTML = `
-    <div class="row"><span>Versiunea instalată: <b>${esc(r.version || "?")}</b>${r.channel === "beta" ? ' <span class="role">beta</span>' : ""}</span>
+    <div class="row"><span>Versiunea instalată: <b>${esc(r.version || "?")}</b>${/-beta/i.test(r.version || "") ? ' <span class="role">beta</span>' : ""}</span>
       <span class="t">${inst.at ? tf("instalată la {0}", dateTime(inst.at)) : ""}</span></div>
     <div class="row"><span>${esc(tf("Ultima căutare: {0}", last))}</span>
       <span class="t">${r.check_error ? esc(r.check_error) : r.latest && !r.available ? "Ai ultima versiune." : ""}</span></div>`;
@@ -2973,7 +3027,7 @@ addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => $$(".
 function renderActiveAlerts() {
   const a = state.snap?.alerts || [];
   $("#al-active").innerHTML = a.length ? a.map((x) => `
-    <div class="row ${x.level} ${openAlerts.has("a" + x.message) ? "open" : ""}">${alertText(x.message, "a" + x.message)}<span class="t">de ${x.since ? ago(x.since).replace("acum ", "") : ""}</span></div>`).join("")
+    <div class="row ${x.level} ${openAlerts.has("a" + x.message) ? "open" : ""}">${alertText(x.message, "a" + x.message)}<span class="t">de ${x.since ? ago(x.since).replace("acum ", "") : ""}</span>${x.url ? `<button class="btn sm al-go" data-url="${esc(x.url)}">Vezi dispozitivul ›</button>` : ""}</div>`).join("")
     : `<div class="empty">Nicio alertă. Toate modulele funcționează normal.</div>`;
 }
 async function loadAlerts() {
@@ -3524,6 +3578,7 @@ function openNotifUrl(u) {
   if (u.includes("v=night")) show("report");
   if (u.includes("v=forecast")) show("forecast");
   if (u.includes("v=capacity")) show("capacity");
+  if (u.includes("v=device")) openDevice(new URLSearchParams(u.split("?")[1] || "").get("id"));
 }
 navigator.serviceWorker?.addEventListener("message", (e) => {
   if ($("#app").hidden) return;

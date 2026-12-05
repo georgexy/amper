@@ -237,7 +237,9 @@ def test_unplugged_adapter_gives_one_alert_per_port():
     t = lose(eng, t, {"daly1", "daly2", "daly3"})
     comm = {a["key"]: a for a in eng.alerts.active_list() if a["rule"] == "comm_lost"}
     assert set(comm) == {"comm:port:/dev/amper-test-lipsa", "comm:daly3"}    # una pe adaptor + daly3 (fără port)
-    assert "Adaptorul amper-test-lipsa e deconectat" in comm["comm:port:/dev/amper-test-lipsa"]["message"]
+    assert "Adaptorul din amper-test-lipsa nu mai e la Pi" in comm["comm:port:/dev/amper-test-lipsa"]["message"]
+    assert "mutat în alt port USB" in comm["comm:port:/dev/amper-test-lipsa"]["message"]
+    assert comm["comm:port:/dev/amper-test-lipsa"]["url"] == "/?v=device&id=daly1"
     assert "Daly 1, Daly 2" in comm["comm:port:/dev/amper-test-lipsa"]["message"]
     new = [n["message"] for n in eng.notifier.sent[sent:]]
     assert not any("Rezolvat" in m for m in new) and sum("Adaptorul" in m for m in new) == 1

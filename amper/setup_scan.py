@@ -19,8 +19,9 @@ BASE = {"daly": "daly", "jk": "jk", "seplos": "seplos", "pace": "pace", **{t: "i
 
 
 def used_ports(cfg: dict) -> dict[str, str]:
+    from .usbports import is_port
     return {d["port"]: d.get("name", d["id"]) for d in cfg.get("devices", [])
-            if str(d.get("port", "")).startswith("/dev/")}
+            if is_port(d.get("port"))}
 
 
 # Tipurile de BMS care se pot alege pentru un modul Bluetooth (ecranul „Adaugă dispozitiv”).
@@ -113,14 +114,15 @@ def scan(cfg: dict, progress=lambda msg: None, ble_seconds: float = 8, model: st
         if link == "ble":
             return scan_ble_model(cfg, entry, progress, ble_seconds or 10)
         ble_seconds = 0
+    from .usbports import label, lookup
     used, skip = used_ports(cfg), untouched_ports()
     found, ports = [], []
     for p in list_ports():
-        short = p.rsplit("/", 1)[-1]
-        if p in used:
-            ports.append({"port": p, "short": short, "result": f"folosit de {used[p]}"})
+        short = label(p)                            # „portul USB 1.4 · CH340”
+        if lookup(p, used):
+            ports.append({"port": p, "short": short, "result": f"folosit de {lookup(p, used)}"})
             continue
-        if p in skip:
+        if lookup(p, skip):
             ports.append({"port": p, "short": short, "result": "exclus (nu se atinge)"})
             continue
         progress(f"Încerc portul {short}…")
@@ -268,10 +270,50 @@ def build_devices(chosen: list[dict]) -> list[dict]:
             dev["address"] = int(c.get("address") if c.get("address") is not None else (0 if typ in ("seplos", "pace") else 1))
             if typ == "pace" and c.get("protocol") in (20, 25, "20", "25"):
                 dev["protocol"] = int(c["protocol"])
+        if dev.get("port"):                                 # identitatea adaptorului (afișare, verificare)
+            from .usbports import identity
+            dev.update(identity(dev["port"]))
         if typ in ("daly", "jk", "seplos", "pace"):
             cap = float(c.get("capacity_ah") or 0)
             if not 1 <= cap <= 2000:
                 raise ValueError(f"{dev['name']}: capacitatea trebuie să fie între 1 și 2000 Ah")
             dev["capacity_ah"] = cap
         out.append(dev)
+    return out
+
+
+def research(cfg: dict, dev_id: str, progress=lambda msg: None) -> dict:
+    """„Caută din nou” pentru UN dispozitiv pe cablu (cerut 2026-12-05), la cerere: același tip/protocol (Seplos/PACE
+    doar la adresele lui), doar pe porturile USB libere — nu pe cele folosite de alte dispozitive, nu pe cele excluse /
+    „nu atinge”. Dispozitivele de pe același adaptor (ex. 3 Seplos pe un RS485) se caută și se mută împreună.
+    Întoarce {found, port, label, ids, names, tried}. Nu schimbă nimic: mutarea se face după confirmare."""
+    from .__main__ import list_ports, probe
+    from .links import untouched_ports
+    from .usbports import label, lookup
+    dev = next((d for d in cfg.get("devices", []) if d["id"] == dev_id), None)
+    from .usbports import is_port
+    if not dev or not is_port(dev.get("port")):
+        raise ValueError("Doar dispozitivele pe cablu se pot căuta din nou.")
+    old = dev["port"]
+    group = [d for d in cfg["devices"] if d.get("port") == old]
+    types = {d["type"] for d in group}
+    addrs = sorted({int(d["address"]) for d in group if d["type"] in ("seplos", "pace") and d.get("address") is not None})
+    used = {p: n for p, n in used_ports(cfg).items() if p != old}
+    skip = untouched_ports()
+    out = {"found": False, "ids": [d["id"] for d in group], "names": [d.get("name", d["id"]) for d in group],
+           "tried": []}
+    for p in list_ports():
+        if p == old or lookup(p, used) or lookup(p, skip) or lookup(p, {old}):
+            continue
+        where = label(p)
+        progress(f"Încerc {where}…")
+        out["tried"].append(where)
+        try:
+            res = probe(p, types, addrs or None)
+        except Exception as e:                      # port care dispare, permisiuni
+            log.warning("caută din nou %s: %s", p, e)
+            res = []
+        if any(r.split(" ", 1)[0] in types for r in res):
+            out.update(found=True, port=p, label=where)
+            return out
     return out
