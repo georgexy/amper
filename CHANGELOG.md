@@ -2,6 +2,24 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.1.0-beta.1 — 2026-12-05
+- Căutarea dispozitivelor doar la cerere: Amper caută BMS-uri și invertoare numai în ghidul de configurare și la
+  Setări → „Adaugă dispozitiv” (pe cablu, toate tipurile cunoscute pe porturile USB libere; prin Bluetooth, Daly și JK).
+  În rest nu mai deschide niciun port serial și nu mai caută prin Bluetooth. Căutarea Daly din fundal a fost scoasă;
+  „Caută acum” duce la „Adaugă dispozitiv”.
+- Un dispozitiv adăugat rămâne legat de portul sau modulul lui. Dacă nu răspunde, e încercat doar acolo: la fiecare
+  citire în primele 2 ore, apoi la 30 s, iar după 6 ore la 2 minute.
+- „Deconectează” scoate dispozitivul din configurare (istoricul rămâne) și nu mai pornește nicio căutare în locul lui;
+  se poate adăuga din nou din „Adaugă dispozitiv”.
+- O poziție fără legătură (`port: auto` sau REPLACE-…) e neconfigurată: nu se citește, nu se afișează, fără alerte.
+- Legăturile Daly găsite până acum se păstrează: la prima pornire trec din daly-auto.json în configurare (modulul
+  Bluetooth sau portul, cu adresa BMS-ului); pozițiile fără legătură rămân neconfigurate.
+- „Adaugă dispozitiv” spune că se vor încerca porturile USB libere (un Arduino, de exemplu, se resetează când i se
+  deschide portul) și are „Nu atinge” la fiecare port liber. „Excluse de la căutare” cuprinde porturile marcate așa și
+  modulele respinse; căutarea nu le încearcă.
+- Puterea luată acum din rețea, pe fiecare temă (W sub 1000, kW peste): Cadrane pe rândul invertorului, Flux lângă
+  „Rețea”, Carduri sub „Rețea” („din rețea acum”); Casă 3D o avea deja pe eticheta „Rețea”.
+
 ## 1.0.0 — 2026-12-03
 Prima versiune stabilă (aceeași cu 1.0.0-beta.31, testată pe instalația de referință).
 - Bateriile în timp real: SOC-ul și starea fiecărui modul, celulele, temperaturile, MOSFET-urile; SOC calculat și de

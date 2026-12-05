@@ -1,7 +1,9 @@
-"""Căutarea dispozitivelor pentru ghidul de configurare: porturile USB-serial libere + modulele Daly Bluetooth.
+"""Căutarea dispozitivelor, DOAR la cerere: ghidul de configurare și „Adaugă dispozitiv” (în rest Amper nu deschide
+niciun port serial și nu scanează Bluetooth — cerut 2026-12-05).
 
 Rulează în serviciul amper (utilizatorul amper, grupul dialout), într-un fir separat. Porturile folosite deja de
-dispozitivele din config nu se ating (sunt deschise de citiri); apar în rezultat ca „deja configurate”.
+dispozitivele din config nu se ating (sunt deschise de citiri); apar în rezultat ca „folosit de …”. Porturile și
+modulele de pe lista de excluse (respinse sau „nu atinge”, `links.py`) nu se încearcă.
 """
 from __future__ import annotations
 
@@ -32,17 +34,18 @@ BLE_TYPES = [
 
 
 def used_ble(cfg: dict) -> set[str]:
-    """Adresele/numele Bluetooth folosite deja: din config și din legăturile găsite automat (daly-auto.json)."""
-    out = {str(d["ble"]).upper() for d in cfg.get("devices", []) if d.get("ble")}
-    try:
-        from .drivers.daly_auto import load_bindings
-        for b in load_bindings().values():
-            for k in ("ble", "name"):
-                if b.get(k):
-                    out.add(str(b[k]).upper())
-    except Exception:
-        pass
+    """Adresele/numele Bluetooth folosite deja de dispozitivele din config."""
+    out = set()
+    for d in cfg.get("devices", []):
+        for k in ("ble", "ble_name"):
+            if d.get(k):
+                out.add(str(d[k]).upper())
     return out
+
+
+def _ble_excluded(d: dict) -> bool:
+    from .links import is_excluded
+    return is_excluded({"ble": d["address"], "name": d.get("name")})
 
 
 def scan_cable(cfg: dict, progress=lambda msg: None) -> dict:
@@ -58,7 +61,7 @@ def scan_ble(cfg: dict, seconds: float = 10) -> dict:
     used = used_ble(cfg)
     found = []
     for d in ble.scan(seconds):
-        if not d["name"] or d["address"].upper() in used or d["name"].upper() in used:
+        if not d["name"] or d["address"].upper() in used or d["name"].upper() in used or _ble_excluded(d):
             continue
         from .drivers.jk import JK_NAME
         found.append({"ble": d["address"], "name": d["name"], "rssi": d["rssi"],
@@ -100,6 +103,7 @@ def scan(cfg: dict, progress=lambda msg: None, ble_seconds: float = 8, model: st
     porturile libere (`link` = cable) sau prin Bluetooth (`link` = ble); `address` = adresa din DIP (Seplos/PACE)."""
     from .__main__ import list_ports, probe
     from .catalog import BY_ID
+    from .links import untouched_ports
     only = None
     if model:
         entry = BY_ID.get(model)
@@ -109,12 +113,15 @@ def scan(cfg: dict, progress=lambda msg: None, ble_seconds: float = 8, model: st
         if link == "ble":
             return scan_ble_model(cfg, entry, progress, ble_seconds or 10)
         ble_seconds = 0
-    used = used_ports(cfg)
+    used, skip = used_ports(cfg), untouched_ports()
     found, ports = [], []
     for p in list_ports():
         short = p.rsplit("/", 1)[-1]
         if p in used:
             ports.append({"port": p, "short": short, "result": f"folosit de {used[p]}"})
+            continue
+        if p in skip:
+            ports.append({"port": p, "short": short, "result": "exclus (nu se atinge)"})
             continue
         progress(f"Încerc portul {short}…")
         try:
@@ -135,22 +142,24 @@ def scan(cfg: dict, progress=lambda msg: None, ble_seconds: float = 8, model: st
         return {"found": found, "ports": ports, "ble_note": ble_note}
     progress("Caut modulele Daly prin Bluetooth (8 s)…")
     try:
-        from .drivers import ble, daly_auto
-        mods = [d for d in ble.scan(ble_seconds) if ble.is_daly_name(d["name"])
-                and not daly_auto.is_excluded({"type": "ble", "ble": d["address"], "name": d["name"]})]
+        from .drivers import ble, daly_probe
+        from .links import link_keys
+        used_b = used_ble(cfg)
+        mods = [d for d in ble.scan(ble_seconds) if ble.is_daly_name(d["name"]) and not _ble_excluded(d)
+                and d["address"].upper() not in used_b and d["name"].upper() not in used_b]
         for i, d in enumerate(mods, 1):
             # citit, ca să se vadă dacă e BMS (un egalizator activ are tot nume „DL-…” și SOC 0)
             progress(f"Citesc modulul {d['name']} ({i} din {len(mods)})…")
             b = {"type": "ble", "ble": d["address"], "name": d["name"]}
             try:
-                ok = daly_auto._probe({"id": "cautare", "name": d["name"], "type": "daly"}, b)
+                ok = daly_probe.probe({"id": "cautare", "name": d["name"], "type": "daly"}, b)
             except Exception as e:                   # nu răspunde: îl arătăm, nebifat
                 log.warning("citire %s: %s", d["name"], e)
                 ok = False
             found.append({"type": "daly", "ble": d["address"], "name": d["name"], "rssi": d["rssi"],
                           "link": "Bluetooth", "label": f"Daly {d['name']}", "check": b.get("check") or {},
-                          "ok": ok, "keys": sorted(daly_auto.link_keys(b)), "binding": {"type": "ble", "ble": d["address"],
-                                                                                        "name": d["name"]}})
+                          "address": b.get("address"), "ok": ok, "keys": sorted(link_keys(b)),
+                          "binding": {"type": "ble", "ble": d["address"], "name": d["name"]}})
     except Exception as e:                           # fără adaptor, fără bleak
         ble_note = f"Bluetooth indisponibil ({e.__class__.__name__})"
     return {"found": found, "ports": ports, "ble_note": ble_note}
@@ -158,8 +167,9 @@ def scan(cfg: dict, progress=lambda msg: None, ble_seconds: float = 8, model: st
 
 def scan_ble_model(cfg: dict, entry: dict, progress, seconds: float) -> dict:
     """Bluetooth, pentru modelul ales: doar modulele cu numele potrivit (Daly „DL-…”, JK „JK-…”), citite o dată."""
-    from .drivers import ble, daly_auto
+    from .drivers import ble, daly_probe
     from .drivers.jk import JK_NAME
+    from .links import link_keys
     progress(f"Caut modulele {entry['brand']} prin Bluetooth ({seconds:g} s)…")
     try:
         mods = ble.scan(seconds)
@@ -168,7 +178,7 @@ def scan_ble_model(cfg: dict, entry: dict, progress, seconds: float) -> dict:
     used = used_ble(cfg)
     match = ble.is_daly_name if entry["driver"] == "daly" else (lambda n: bool(JK_NAME.match(n or "")))
     mods = [d for d in mods if d["name"] and match(d["name"]) and d["address"].upper() not in used
-            and d["name"].upper() not in used]
+            and d["name"].upper() not in used and not _ble_excluded(d)]
     found = []
     for i, d in enumerate(mods, 1):
         progress(f"Citesc modulul {d['name']} ({i} din {len(mods)})…")
@@ -177,11 +187,12 @@ def scan_ble_model(cfg: dict, entry: dict, progress, seconds: float) -> dict:
         if entry["driver"] == "daly":
             b = {"type": "ble", "ble": d["address"], "name": d["name"]}
             try:
-                item["ok"] = daly_auto._probe({"id": "cautare", "name": d["name"], "type": "daly"}, b)
+                item["ok"] = daly_probe.probe({"id": "cautare", "name": d["name"], "type": "daly"}, b)
             except Exception as e:
                 log.warning("citire %s: %s", d["name"], e)
                 item["ok"] = False
-            item.update(check=b.get("check") or {}, keys=sorted(daly_auto.link_keys(b)), binding=b)
+            item.update(check=b.get("check") or {}, keys=sorted(link_keys(b)), address=b.get("address"),
+                        binding={k: v for k, v in b.items() if k in ("type", "ble", "name")})
         found.append(item)
     note = "" if mods else f"N-am găsit niciun modul {entry['brand']} prin Bluetooth în apropiere."
     return {"found": found, "ports": [], "ble_note": note}
@@ -231,12 +242,14 @@ def build_devices(chosen: list[dict]) -> list[dict]:
         if typ == "daly":
             if c.get("ble"):
                 dev["ble"] = str(c["ble"])
+                if c.get("address") is not None:              # adresa gazdei aflată la căutare (0x80 / 0x40)
+                    dev["address"] = int(c["address"])
             elif str(c.get("port", "")).startswith("/dev/"):
                 dev["port"] = c["port"]
                 if c.get("address") is not None:
                     dev["address"] = int(c["address"])
-            else:
-                dev["port"] = "auto"
+            else:                                           # fără căutare automată: legătura se alege la căutare
+                raise ValueError(f"{dev['name']}: alege modulul Bluetooth sau portul")
         elif typ == "jk":                                   # JK: Bluetooth sau modulul RS485/UART (115200)
             if c.get("ble"):
                 dev["ble"] = str(c["ble"])

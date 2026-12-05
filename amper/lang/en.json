@@ -879,5 +879,9 @@
  "Ultimele date salvate sunt de la # #:#.": "The last saved data is from # #:#.",
  "Ultimele date salvate sunt de la # #:#": "The last saved data is from # #:#",
  "Ora trebuie să fie între # și #.": "The hour must be between # and #.",
- "Mai rău decât la avertizarea de la #:#: {...}": "Worse than at the warning of #:#: {...}"
+ "Mai rău decât la avertizarea de la #:#: {...}": "Worse than at the warning of #:#: {...}",
+ "Portul nu mai există.": "The port no longer exists.",
+ "nu atinge (marcat din aplicație)": "do not touch (marked in the app)",
+ "respins la căutare (nu e BMS)": "rejected when searching (not a BMS)",
+ "exclus (nu se atinge)": "excluded (not touched)"
 }

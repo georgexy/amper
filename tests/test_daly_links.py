@@ -1,10 +1,16 @@
-"""Daly prin Bluetooth și detectarea automată (cablu USB nou sau modul Bluetooth), cu legături false."""
+"""Legăturile dispozitivelor (cerut 2026-12-05): Amper caută DOAR la cerere (ghidul și „Adaugă dispozitiv”).
+În rest niciun port serial nou deschis și nicio scanare Bluetooth; un dispozitiv adăugat rămâne legat fix de legătura lui.
+Cu legături și porturi false."""
+import asyncio
+import json
 import time
 
 import pytest
+import yaml
 
-from amper.config import ConfigError, validate
-from amper.drivers import daly, daly_auto, make_driver
+from amper import links
+from amper.config import DEFAULTS, _merge, validate
+from amper.drivers import daly, make_driver
 from amper.drivers.base import DriverError
 from tests.test_drivers import daly_responder
 
@@ -18,7 +24,7 @@ class FakeBleLink:
     def exchange(self, request, expected, timeout=1.5, done=None):
         self.sent.append(request)
         if not self.alive:
-            return b""
+            raise DriverError(f"{self.target}: nu răspunde")
         return daly_responder(request)
 
     def close(self):
@@ -27,16 +33,53 @@ class FakeBleLink:
 
 @pytest.fixture
 def fake_ble(monkeypatch):
-    links = {}
+    links_ = {}
 
     def make(target):
-        links.setdefault(target, FakeBleLink(target))
-        return links[target]
+        links_.setdefault(target, FakeBleLink(target))
+        return links_[target]
     import amper.drivers.ble as ble
     monkeypatch.setattr(ble, "BleLink", make)
-    return links
+    return links_
 
 
+@pytest.fixture
+def watch(monkeypatch, tmp_path):
+    """Înregistrează orice scanare Bluetooth și orice port serial deschis; porturile „din Pi” se pot schimba din test."""
+    seen = {"ble_scans": 0, "opened": [], "ports": []}
+    import serial
+
+    import amper.drivers.ble as ble
+
+    def scan(seconds=8):
+        seen["ble_scans"] += 1
+        return []
+
+    def fake_serial(port, *a, **k):
+        seen["opened"].append(port)
+        raise serial.SerialException(f"{port}: lipsește (test)")
+    monkeypatch.setattr(ble, "scan", scan)
+    monkeypatch.setattr(serial, "Serial", fake_serial)
+    import glob as glob_mod
+    real_glob = glob_mod.glob
+    monkeypatch.setattr(glob_mod, "glob", lambda pat: list(seen["ports"]) if pat.startswith("/dev/serial/by-id")
+                        else real_glob(pat))
+    links.set_state_dir(str(tmp_path))
+    return seen
+
+
+def engine_for(tmp_path, devices, **extra):
+    from amper.db import Database
+    from amper.drivers.simulator import SimWorld
+    from amper.engine import Engine
+    from amper.notify import Notifier
+    SimWorld._instance = None
+    cfg = _merge(DEFAULTS, {"database": str(tmp_path / "amper.db"), "devices": devices, **extra})
+    validate(cfg)
+    return Engine(cfg, Database(cfg["database"]), Notifier({}))
+
+
+# ---------------------------------------------------------------- legături fixe
 def test_daly_over_bluetooth(fake_ble):
     drv = make_driver({"id": "daly1", "type": "daly", "ble": "AA:BB:CC:DD:EE:01"})
     assert isinstance(drv, daly.DalyBleDriver)
@@ -46,162 +89,197 @@ def test_daly_over_bluetooth(fake_ble):
     assert fake_ble["AA:BB:CC:DD:EE:01"].sent[0][1] == 0x80        # adresa gazdei implicită pe Bluetooth
 
 
-def test_config_daly_without_port_is_auto():
+def test_position_without_link_is_unconfigured():
     cfg = {"devices": [{"id": "daly1", "type": "daly"}, {"id": "daly2", "type": "daly", "ble": "DL-A1B2C3"}]}
     validate(cfg)
     assert cfg["devices"][0]["port"] == "auto"
-    assert daly_auto.is_auto(cfg["devices"][0]) and not daly_auto.is_auto(cfg["devices"][1])
-    assert daly_auto.is_auto({"type": "daly", "port": "/dev/serial/by-id/REPLACE-daly1"})
-    with pytest.raises(ConfigError):
-        validate({"devices": [{"id": "s", "type": "seplos"}]})
+    assert links.is_unlinked(cfg["devices"][0]) and not links.is_unlinked(cfg["devices"][1])
+    assert links.is_unlinked({"type": "daly", "port": "/dev/serial/by-id/REPLACE-daly1"})
+    assert links.is_unlinked({"type": "seplos", "port": "/dev/serial/by-id/REPLACE-seplos"})
+    assert not links.is_unlinked({"type": "sim_daly"})
+    with pytest.raises(DriverError, match="neconfigurat"):
+        make_driver({"id": "daly1", "type": "daly", "port": "auto"})
 
 
-@pytest.fixture
-def auto_env(tmp_path, monkeypatch, fake_ble):
-    daly_auto.set_state_dir(str(tmp_path))
-    daly_auto._claimed.clear()
-    daly_auto._ble_cache.update(t=None, items=[])
-    ports = []
-    ble_devices = []
-    monkeypatch.setattr(daly_auto, "list_serial_ports", lambda: list(ports))
-    import amper.drivers.ble as ble
-    monkeypatch.setattr(ble, "scan", lambda seconds=8: list(ble_devices))
-    return dict(ports=ports, ble=ble_devices, dir=tmp_path)
-
-
-def auto_devices():
-    cfgs = [{"id": f"daly{i}", "name": f"Daly {i}", "type": "daly", "port": f"/dev/serial/by-id/REPLACE-daly{i}"}
-            for i in (1, 2, 3)]
-    cfgs.append({"id": "inv", "type": "growatt_spf", "port": "/dev/serial/by-id/usb-exar"})
-    return cfgs, [make_driver(c, cfgs) for c in cfgs[:3]]
-
-
-def test_auto_binds_bluetooth_modules_in_signal_order(auto_env):
-    auto_env["ble"] += [{"address": "AA:00:00:00:00:02", "name": "DL-A1B2C32B", "rssi": -60},
-                        {"address": "AA:00:00:00:00:01", "name": "DL-A1B2C32A", "rssi": -50},
-                        {"address": "AA:00:00:00:00:09", "name": "Telefon", "rssi": -40}]
-    _, drvs = auto_devices()
-    assert drvs[0]._search_once() and drvs[1]._search_once()
-    assert not drvs[2]._search_once()                     # doar două module Daly în jur
-    assert [d.inner.link_desc for d in drvs[:2]] == ["Bluetooth DL-A1B2C32A · AA:00:00:00:00:01",
-                                                          "Bluetooth DL-A1B2C32B · AA:00:00:00:00:02"]
-    assert drvs[0].read().soc == 64.3
-    # după repornire, legăturile rămân aceleași (din daly-auto.json)
-    daly_auto._claimed.clear()
-    _, again = auto_devices()
-    assert again[0].inner.link_desc == "Bluetooth DL-A1B2C32A · AA:00:00:00:00:01"   # numele, ținut minte
-    assert again[1].inner.link_desc == "Bluetooth DL-A1B2C32B · AA:00:00:00:00:02"
-    assert drvs[0].read().raw["ble_name"] == "DL-A1B2C32A"
-
-
-def test_auto_bluetooth_right_after_boot(auto_env, monkeypatch):
-    """Pi-ul (sau mașina de test) pornit de mai puțin de 30 s: prima căutare Bluetooth se face oricum."""
-    monkeypatch.setattr(daly_auto.time, "monotonic", lambda: 12.0)
-    auto_env["ble"].append({"address": "AA:00:00:00:00:01", "name": "DL-A1B2C32A", "rssi": -50})
-    _, drvs = auto_devices()
-    assert drvs[0]._search_once()
-
-
-def test_auto_ignores_ports_of_other_devices_and_binds_new_usb(auto_env, monkeypatch):
-    auto_env["ports"] += ["/dev/serial/by-id/usb-exar", "/dev/serial/by-id/usb-ftdi-new"]
-    probed = []
-
-    def probe(cfg, b):
-        probed.append(b.get("port") or b.get("ble"))
-        if b["type"] == "uart" and b["port"].endswith("ftdi-new"):
-            b["address"] = 0x40
-            return True
-        return False
-    monkeypatch.setattr(daly_auto, "_probe", probe)
-    _, drvs = auto_devices()
-    assert drvs[0]._search_once()
-    assert drvs[0].inner.link_desc == "cablu usb-ftdi-new"
-    assert "/dev/serial/by-id/usb-exar" not in probed            # portul invertorului nu e atins
-    assert not drvs[1]._search_once()                           # portul e deja luat de daly1
-
-
-def test_unbound_auto_reports_searching(auto_env):
-    _, drvs = auto_devices()
-    with pytest.raises(DriverError, match="încă negăsit"):
-        drvs[0].read()
-    drvs[0].close()
-    time.sleep(0.05)
-
-
-# ---------------------------------------------------------------- egalizatoare, deconectare, module excluse
-import struct  # noqa: E402
-
-from tests.test_drivers import daly_frame  # noqa: E402
-
-
-def equalizer_responder(req):
-    """Egalizator activ cu modul Bluetooth „DL-…”: tensiuni reale, dar SOC 0, fără capacitate, 0 cicluri."""
-    cmd = req[2]
-    if cmd == 0x90:
-        return daly_frame(0x90, struct.pack(">HHHH", 531, 0, 30000, 0))
-    if cmd == 0x93:
-        return daly_frame(0x93, bytes(8))
-    if cmd == 0x94:
-        return daly_frame(0x94, bytes([16, 0, 0, 0, 0, 0, 0]))
-    return b""
-
-
-@pytest.fixture
-def equalizer(fake_ble, monkeypatch):
-    import amper.drivers.ble as ble
-    real = ble.BleLink
-
-    def make(target):
-        link = real(target)
-        if target.startswith("EE:"):
-            link.exchange = lambda request, expected, timeout=1.5, done=None: equalizer_responder(request)
-        return link
-    monkeypatch.setattr(ble, "BleLink", make)
-
-
-def test_equalizer_is_not_bound_as_bms(auto_env, equalizer):
-    auto_env["ble"] += [{"address": "EE:00:00:00:00:01", "name": "DL-E0E1E2E3E4E5", "rssi": -40},
-                        {"address": "AA:00:00:00:00:01", "name": "DL-A1B2C32A", "rssi": -60}]
-    _, drvs = auto_devices()
-    assert drvs[0]._search_once()
-    assert drvs[0].binding["ble"] == "AA:00:00:00:00:01"          # egalizatorul (semnal mai bun) a fost sărit
-    assert not drvs[1]._search_once()
-    found = {x["label"]: x for x in daly_auto.recent_found()}
-    assert not found["DL-E0E1E2E3E4E5"]["ok"] and found["DL-E0E1E2E3E4E5"]["check"]["soc"] == 0
-    assert found["DL-A1B2C32A"]["ok"] and found["DL-A1B2C32A"]["device"] == "daly1"
-
-
-def test_disconnect_frees_position_and_excludes(auto_env, tmp_path):
-    from amper.config import DEFAULTS, _merge
-    from amper.db import Database
-    from amper.engine import Engine
-    from amper.notify import Notifier
-    auto_env["ble"] += [{"address": "AA:00:00:00:00:01", "name": "DL-A1B2C32A", "rssi": -50},
-                        {"address": "AA:00:00:00:00:02", "name": "DL-A1B2C32B", "rssi": -60}]
-    cfg = _merge(DEFAULTS, {"database": str(tmp_path / "amper.db"), "devices": [
+def test_engine_never_searches_or_opens_new_ports(tmp_path, watch, fake_ble):
+    """Poziții fără legătură + un Daly fix pe cablu + un BMS Bluetooth: în funcționare normală nicio scanare și niciun
+    port deschis în afara celui configurat — nici când apare un adaptor USB nou."""
+    watch["ports"][:] = ["/dev/serial/by-id/usb-daly-fix"]
+    eng = engine_for(tmp_path, [
+        {"id": "inv", "name": "Growatt", "type": "sim_growatt"},
         {"id": "daly1", "name": "Daly 1", "type": "daly", "port": "auto", "capacity_ah": 105},
-        {"id": "seplos1", "name": "Seplos 1", "type": "seplos", "port": "/dev/ttyX", "address": 1, "capacity_ah": 100}]})
-    eng = Engine(cfg, Database(cfg["database"]), Notifier({}))
-    daly_auto.set_state_dir(str(auto_env["dir"]))
+        {"id": "daly2", "name": "Daly 2", "type": "daly", "port": "/dev/serial/by-id/REPLACE-daly2", "capacity_ah": 105},
+        {"id": "seplos", "name": "Seplos", "type": "seplos", "port": "/dev/serial/by-id/REPLACE-seplos", "capacity_ah": 100},
+        {"id": "daly3", "name": "Daly 3", "type": "daly", "port": "/dev/serial/by-id/usb-daly-fix", "capacity_ah": 105},
+        {"id": "daly4", "name": "Daly 4", "type": "daly", "ble": "AA:00:00:00:00:04", "capacity_ah": 105}],
+        poll_interval=0.05)
+    assert set(eng.devices) == {"inv", "daly3", "daly4"}
+    assert eng.unconfigured == ["daly1", "daly2", "seplos"]
+    snap = eng.snapshot()
+    assert not {"daly1", "daly2", "seplos"} & set(snap["devices"])
+
+    async def go():
+        task = asyncio.create_task(eng.run())
+        await asyncio.sleep(0.4)
+        watch["ports"].append("/dev/serial/by-id/usb-arduino-nou")       # adaptor USB nou: nu se atinge
+        await asyncio.sleep(0.6)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    asyncio.run(go())
+    assert watch["ble_scans"] == 0
+    assert set(watch["opened"]) == {"/dev/serial/by-id/usb-daly-fix"}   # doar portul lui, reîncercat
+    assert eng.devices["daly4"].connected                                # Bluetooth fix: citit pe adresa lui
+    assert not any(a.cond.device in ("daly1", "daly2", "seplos") for a in eng.alerts.active.values())
+    eng.close()
+
+
+def test_silent_device_is_retried_on_its_link_less_often(tmp_path, watch):
+    from amper.engine import DeviceState
+    st = DeviceState({"id": "d", "type": "daly"}, None)
+    st.error = "nu răspunde"
+    assert st.retry_delay(2, mono=1000, started_mono=0) == 2                    # primele 2 ore: ca de obicei
+    assert st.retry_delay(2, mono=3 * 3600, started_mono=0) == 30
+    assert st.retry_delay(2, mono=7 * 3600, started_mono=0) == 120
+    st.last_ok_mono = 7 * 3600 - 60                                              # a răspuns acum un minut
+    assert st.retry_delay(2, mono=7 * 3600, started_mono=0) == 2
+    st.error = None
+    assert st.retry_delay(2, mono=99 * 3600, started_mono=0) == 2
+
+    eng = engine_for(tmp_path, [{"id": "daly1", "name": "Daly 1", "type": "daly",
+                                 "port": "/dev/serial/by-id/usb-daly", "capacity_ah": 105}], poll_interval=0.05)
+    eng.started_mono = time.monotonic() - 7 * 3600                              # tăcut de 7 ore
+
+    async def go():
+        task = asyncio.create_task(eng.poll_device(eng.devices["daly1"]))
+        await asyncio.sleep(0.5)
+        task.cancel()
+    asyncio.run(go())
+    assert watch["opened"] == ["/dev/serial/by-id/usb-daly"]                    # o încercare, apoi pauză de 2 minute
+    assert watch["ble_scans"] == 0
+
+
+# ---------------------------------------------------------------- deconectare
+def test_disconnect_removes_device_without_search(tmp_path, watch, fake_ble):
+    eng = engine_for(tmp_path, [
+        {"id": "daly1", "name": "Daly 1", "type": "daly", "ble": "AA:00:00:00:00:01", "ble_name": "DL-A1",
+         "capacity_ah": 105},
+        {"id": "seplos1", "name": "Seplos 1", "type": "seplos", "port": "/dev/ttyX", "address": 1, "capacity_ah": 100}])
     st = eng.devices["daly1"]
-    assert st.driver._search_once() and st.driver.binding["ble"] == "AA:00:00:00:00:01"
+    st.mark_ok(st.driver.read())
     st.connected = True
-    # o alertă deschisă a modulului se închide în tăcere
     from amper.alerts import ActiveAlert, Condition
     c = Condition("comm_lost:daly1", "comm_lost", "daly1", "warning", "Daly 1 nu mai comunică")
-    eng.alerts.active[c.key] = ActiveAlert(c, first_seen=0, fired=True, db_id=eng.db.open_alert(0, "daly1", "comm_lost", "warning", c.message, key=c.key))
+    eng.alerts.active[c.key] = ActiveAlert(c, first_seen=0, fired=True,
+                                           db_id=eng.db.open_alert(0, "daly1", "comm_lost", "warning", c.message, key=c.key))
     res = eng.disconnect_device("daly1")
-    assert res["action"] == "freed" and res["devices"] is None
-    assert not st.connected and st.driver.inner is None and "daly1" not in daly_auto.load_bindings()
+    assert res["action"] == "removed" and "daly1" not in eng.devices
+    assert [d["id"] for d in res["devices"]] == ["seplos1"]
     assert not eng.alerts.active and not eng.db.open_alerts()
     assert not any("Rezolvat" in m["message"] for m in eng.notifier.sent)
     assert any("Daly 1 a fost deconectat" in m["message"] for m in eng.notifier.sent)
     assert eng.db.settings_log("daly1")[0]["setting"] == "conexiune"
-    assert daly_auto.load_excluded()[0]["keys"] == ["ble:AA:00:00:00:00:01", "name:DL-A1B2C32A"]
-    # căutarea leagă alt modul pe poziția liberă, nu pe cel exclus
-    assert st.driver._search_once() and st.driver.binding["ble"] == "AA:00:00:00:00:02"
-    daly_auto.allow_again(0)
-    assert daly_auto.load_excluded() == []
-    # Seplos (fără căutare automată): scos din config, nu mai e citit
+    assert links.load_excluded() == []                  # nu e exclus: se poate adăuga din nou din „Adaugă dispozitiv”
+    assert watch["ble_scans"] == 0
     res = eng.disconnect_device("seplos1")
-    assert res["action"] == "removed" and "seplos1" not in eng.devices and [d["id"] for d in res["devices"]] == ["daly1"]
+    assert res["action"] == "removed" and not eng.devices
+
+
+# ---------------------------------------------------------------- migrarea de la căutarea automată
+def test_migration_from_daly_auto_json(tmp_path, watch, fake_ble):
+    (tmp_path / "daly-auto.json").write_text(json.dumps({
+        "daly1": {"type": "ble", "ble": "AA:00:00:00:00:01", "name": "DL-TEST000001", "address": 128},
+        "daly2": {"type": "ble", "ble": "AA:00:00:00:00:02", "name": "DL-TEST000002", "address": 64},
+        "daly3": {"type": "uart", "port": "/dev/serial/by-id/usb-daly3", "address": 64}}))
+    (tmp_path / "daly-excluded.json").write_text(json.dumps([
+        {"keys": ["ble:EE:00:00:00:00:01", "name:DL-EGALIZATOR"], "label": "egalizator", "reason": "respins", "at": 1}]))
+    eng = engine_for(tmp_path, [
+        {"id": "daly1", "name": "Daly 1", "type": "daly", "port": "auto", "capacity_ah": 105},
+        {"id": "daly2", "name": "Daly 2", "type": "daly", "port": "/dev/serial/by-id/REPLACE-daly2", "capacity_ah": 105},
+        {"id": "daly3", "name": "Daly 3", "type": "daly", "port": "auto", "capacity_ah": 105},
+        {"id": "daly4", "name": "Daly 4", "type": "daly", "port": "auto", "capacity_ah": 105},
+        {"id": "inv", "name": "Growatt", "type": "sim_growatt"}])
+    devs = {d["id"]: d for d in eng.cfg["devices"]}
+    assert devs["daly1"]["ble"] == "AA:00:00:00:00:01" and devs["daly1"]["ble_name"] == "DL-TEST000001"
+    assert devs["daly1"]["address"] == 0x80 and "port" not in devs["daly1"]
+    assert devs["daly2"]["address"] == 0x40 and devs["daly2"]["ble"] == "AA:00:00:00:00:02"
+    assert devs["daly3"]["port"] == "/dev/serial/by-id/usb-daly3" and devs["daly3"]["address"] == 0x40
+    assert links.is_unlinked(devs["daly4"]) and eng.unconfigured == ["daly4"]
+    assert set(eng.devices) == {"daly1", "daly2", "daly3", "inv"}
+    assert eng.devices["daly2"].driver.address == 0x40 and eng.devices["daly1"].driver.address == 0x80
+    over = yaml.safe_load((tmp_path / "settings.yaml").read_text())
+    assert [d["id"] for d in over["devices"]] == ["daly1", "daly2", "daly3", "daly4"]       # fără simulatorul
+    assert not (tmp_path / "daly-auto.json").exists() and (tmp_path / "daly-auto.json.migrated").exists()
+    # modulele care nu răspund (Pi-ul mutat): nicio căutare
+    assert watch["ble_scans"] == 0
+    # lista veche de excluse e preluată
+    ex = links.load_excluded()
+    assert ex[0]["label"] == "egalizator" and ex[0]["kind"] == links.REJECTED
+    assert (tmp_path / "excluded.json").exists() and not (tmp_path / "daly-excluded.json").exists()
+    # a doua pornire: nimic de mutat
+    eng.close()
+    assert links.migrate_auto_links(eng.cfg["devices"], str(tmp_path)) is None
+
+
+# ---------------------------------------------------------------- căutarea la cerere respectă excluse
+def test_search_skips_excluded_ports_and_modules(tmp_path, watch, monkeypatch):
+    from amper import __main__ as cli
+    from amper import setup_scan
+    watch["ports"][:] = ["/dev/serial/by-id/usb-arduino", "/dev/serial/by-id/usb-growatt", "/dev/serial/by-id/usb-folosit"]
+    links.exclude({"type": "uart", "port": "/dev/serial/by-id/usb-arduino"}, "usb-arduino", "nu atinge", links.UNTOUCH)
+    links.exclude({"type": "ble", "ble": "EE:01", "name": "DL-E0E1"}, "egalizator", "respins")
+    probed = []
+
+    def probe(port, only=None, addresses=None):
+        probed.append(port)
+        return ['growatt_spf {"baudrate": 9600}'] if port.endswith("growatt") else []
+    monkeypatch.setattr(cli, "probe", probe)
+    monkeypatch.setattr(setup_scan, "live_check", lambda item: {})
+    cfg = {"devices": [{"id": "x", "name": "X", "type": "seplos", "port": "/dev/serial/by-id/usb-folosit"}]}
+    res = setup_scan.scan(cfg, ble_seconds=0)
+    assert probed == ["/dev/serial/by-id/usb-growatt"]
+    results = {p["short"]: p["result"] for p in res["ports"]}
+    assert results["usb-arduino"] == "exclus (nu se atinge)" and results["usb-folosit"] == "folosit de X"
+    assert [f["type"] for f in res["found"]] == ["growatt_spf"]
+
+    import amper.drivers.ble as ble
+    monkeypatch.setattr(ble, "scan", lambda s=8: [{"address": "EE:01", "name": "DL-E0E1", "rssi": -40},
+                                                  {"address": "CC:00", "name": "JK_B2A8S20P", "rssi": -60}])
+    assert [f["ble"] for f in setup_scan.scan_ble({"devices": []})["found"]] == ["CC:00"]
+
+
+def test_build_devices_daly_needs_a_link():
+    from amper.setup_scan import build_devices
+    with pytest.raises(ValueError, match="alege modulul Bluetooth sau portul"):
+        build_devices([{"type": "daly", "capacity_ah": 105}])
+    d = build_devices([{"type": "daly", "ble": "AA:00", "address": 64, "capacity_ah": 105}])[0]
+    assert d["ble"] == "AA:00" and d["address"] == 64 and "port" not in d
+
+
+def test_api_ports_untouch_and_no_background_search(tmp_path, watch):
+    from tests.test_security_setup import run
+    watch["ports"][:] = ["/dev/serial/by-id/usb-arduino", "/dev/serial/by-id/usb-seplos"]
+
+    async def steps(c, eng, n):
+        p0 = await (await c.get("/api/devices/ports")).json()
+        on = await (await c.post("/api/devices/untouch", json={"port": "/dev/serial/by-id/usb-arduino"})).json()
+        ex = await (await c.get("/api/devices/excluded")).json()
+        off = await (await c.post("/api/devices/untouch", json={"port": "/dev/serial/by-id/usb-arduino", "on": False})).json()
+        bad = await c.post("/api/devices/untouch", json={"port": "/dev/ttyNU"})
+        gone = [(await c.post("/api/daly/search")).status, (await c.get("/api/daly/found")).status]
+        info = await (await c.get("/api/info")).json()
+        return p0, on, ex, off, bad.status, gone, info
+    p0, on, ex, off, bad, gone, info = run({"devices": [
+        {"id": "inv", "name": "Growatt", "type": "sim_growatt"},
+        {"id": "seplos1", "name": "Seplos 1", "type": "seplos", "port": "/dev/serial/by-id/usb-seplos", "capacity_ah": 100},
+        {"id": "daly1", "name": "Daly 1", "type": "daly", "port": "auto", "capacity_ah": 105}]}, steps, tmp_path)
+    by = {p["short"]: p for p in p0["ports"]}
+    assert by["usb-seplos"]["used_by"] == "Seplos 1" and not by["usb-arduino"]["untouch"]
+    assert {p["short"]: p["untouch"] for p in on["ports"]}["usb-arduino"] is True
+    assert ex["items"][0]["kind"] == "untouch" and ex["items"][0]["keys"] == ["uart:/dev/serial/by-id/usb-arduino"]
+    assert not {p["short"]: p["untouch"] for p in off["ports"]}["usb-arduino"]
+    assert bad == 404 and all(s in (404, 405) for s in gone)
+    assert [d["id"] for d in info["devices"]] == ["inv", "seplos1"]          # daly1 fără legătură: nu se afișează
+    assert watch["ble_scans"] == 0 and "/dev/serial/by-id/usb-arduino" not in watch["opened"]

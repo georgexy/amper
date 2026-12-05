@@ -6,7 +6,7 @@
 Pe Pi:
   /opt/amper            legătură → /opt/amper-<versiune> (se schimbă la actualizare / revenire)
   /etc/amper            config — rămâne
-  /var/lib/amper        baza de date, daly-auto.json, vapid.json — rămân
+  /var/lib/amper        baza de date, excluded.json, vapid.json — rămân
   /var/lib/amper/pre-update/<versiune>/   copia datelor făcută înainte de fiecare actualizare (ultimele 3)
   /var/lib/amper-update/state.json        versiunea instalată, ultima căutare, istoricul
 

@@ -77,9 +77,9 @@ lungimea răspunsului Seplos de 75 de octeți, CRC Modbus), alertele în simular
   adresa gazdei implicită 0x80). `ble.py`: bleak (python3-bleak) într-o buclă asyncio proprie; serviciul 0xFFF0,
   notificări 0xFFF1, scriere 0xFFF2 — UUID-uri DE VERIFICAT pe modulele reale (există fallback pe orice
   notify+write din 0xFFF0). Modulele Daly „noi” cu protocol Modbus prin BLE NU sunt suportate.
-- `daly_auto.py`: Daly cu `port: auto` sau `REPLACE-...` caută în fundal: porturi USB nefolosite de alte
-  dispozitive, apoi BLE cu nume `DL-`/`DALY` (după RSSI); legăturile în `/var/lib/amper/daly-auto.json`.
-  Engine-ul trimite notificare la prima conectare a unui dispozitiv. `POST /api/daly/search` = „Caută acum”.
+- (2026-12-05) `daly_auto.py` (căutarea din fundal) SCOS; vezi „Căutarea dispozitivelor doar la cerere”.
+  `daly_probe.py` = `make/check_bms/probe` (încercarea unui modul găsit, la cerere). Engine-ul trimite notificare la
+  prima conectare a unui dispozitiv.
 - Pe Pi: Bluetooth era blocat din rfkill; `amper.service` face `rfkill unblock bluetooth` + `bluetoothctl power on`
   la pornire (ExecStartPre cu „+”). WiFi rămâne blocat (Pi-ul e pe Ethernet). Politica D-Bus BlueZ permite oricărui
   utilizator, deci `amper` nu are nevoie de grupul bluetooth. La 2026-10-25 nu era niciun dispozitiv BLE în raza Pi-ului.
@@ -174,7 +174,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 
 ## Daly pe hardware (2026-10-26) — instalația de referință, Pi pe WiFi
 - Toate 3 găsite automat prin Bluetooth (protocolul vechi, adresa gazdei 0x80), nume `DL-<12 hex>`
-  (legăturile în `/var/lib/amper/daly-auto.json`). Semnul curentului e corect
+  (legăturile în `/var/lib/amper/daly-auto.json`; din 1.1.0 mutate în config). Semnul curentului e corect
   (negativ la descărcare). Daly 2 NU e legat la bancă (utilizatorul nu are cablu) — dă SOC 0/0 cicluri/MOSFET 0 sau
   dispare din Bluetooth (probabil BMS adormit).
 - Daly 1 răspundea la jumătate din citiri cu starea „goală” (SOC 0, rămas 0, 0 cicluri, MOSFET-uri 0) → alerte false.
@@ -412,14 +412,14 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 
 ## Identificarea BMS-urilor Bluetooth (0.3.0-beta.9, în pregătire)
 - `BleLink.name/address` (aflate la `_resolve`); `DalyBleDriver.link_desc` = proprietate „Bluetooth <nume> · <MAC>”
-  (MAC-ul doar dacă nu e deja în nume); `ble_name` vine din legătura salvată (`daly-auto.json`, `name`).
-  `DalyAutoDriver.link_desc` = proprietate a legăturii interne. `raw.ble_name/ble_mac` → `bleId()` pe cardurile din
+  (MAC-ul doar dacă nu e deja în nume); `ble_name` vine din config (`ble_name`, scris la adăugare/migrare).
+  `raw.ble_name/ble_mac` → `bleId()` pe cardurile din
   Bateriile.
 
 ## Adaugă dispozitiv (0.3.0-beta.9, în pregătire)
 - „+” din Dispozitive conectate → panoul `devadd` (nu mai e ghidul). `POST /api/devices/scan {what: cable|ble}` (job
   comun `dev_job`, `GET` pentru stare): `setup_scan.scan_cable` (doar porturi libere) / `scan_ble` (toate modulele cu
-  nume, fără cele din config și din `daly-auto.json`; `guess` = daly după nume; `types` = `BLE_TYPES`).
+  nume, fără cele din config și cele excluse; `guess` = daly după nume; `types` = `BLE_TYPES`).
   `POST /api/devices/add {device}` → `setup_scan.add_device` (id/nume unice, `ble_name`), overlay `devices` = cele
   reale + cel nou, notificare, repornire (nu în simulator). Doar Daly e suportat; JK/JBD/ANT = `supported: False`.
 
@@ -460,19 +460,42 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 ## Deconectare BMS, module excluse, egalizatoare (1.0.0-beta.1, în pregătire)
 - Pe Pi-ul utilizatorului, căutarea a legat un EGALIZATOR ACTIV (BLE „DL-…”, adresa în LOCAL.md) ca daly2: răspunde la 0x90 cu
   tensiuni reale, SOC 0, 0 cicluri, MOSFET 0. Utilizatorul a scos modulele BLE de pe egalizatoare și va deconecta daly2.
-- `daly_auto.check_bms(drv)`: 0x90 (+0x50 capacitate, 0x93 Ah rămași, 0x94 celule/cicluri); BMS = 5–100 V, SOC 0–100
-  și (capacitate 1–2000 Ah sau SOC>0 și Ah rămași>0). `_probe` pune valorile în `b["check"]`; `_note_found` →
-  `recent_found()` (ultimele 20, legate sau nu); respinse → `_not_bms` (golit de `trigger()`).
-- Excluse: `<state>/daly-excluded.json` = [{keys: ["ble:MAC","name:DL-…"|"uart:/dev/…"], label, reason, at}];
-  `exclude/is_excluded/allow_again(index|None)`; sărite la căutarea automată, în ghid și la legarea din daly-auto.json.
-  În backup.sh și în copia pre-update (*.json).
-- `Engine.disconnect_device(id)`: `st.gen += 1` (citirea în curs ignorată), Daly auto → `DalyAutoDriver.unbind()`;
-  Daly fix (ble:/port:) → config `port: auto` + driver auto nou; altele → task anulat, scos din `devices`/config.
-  `AlertManager.drop_device` (închide în DB, fără „Rezolvat”), `settings_log` („conexiune”), notificare.
+- `daly_probe.check_bms(drv)` (până la 1.1.0 în `daly_auto`): 0x90 (+0x50 capacitate, 0x93 Ah rămași, 0x94 celule/cicluri); BMS = 5–100 V, SOC 0–100
+  și (capacitate 1–2000 Ah sau SOC>0 și Ah rămași>0). `daly_probe.probe` pune valorile în `b["check"]` și adresa
+  gazdei găsită în `b["address"]`.
+- Excluse (1.1.0: `amper/links.py`, `<state>/excluded.json`, migrat o dată din `daly-excluded.json`) =
+  [{keys: ["ble:MAC","name:DL-…"|"uart:/dev/…"], label, reason, at, kind rejected|untouch}];
+  `exclude/unexclude/is_excluded/allow_again(index|None)/untouched_ports`; sărite la orice căutare (ghid, „Adaugă
+  dispozitiv”, install.sh). În backup.sh și în copia pre-update (*.json).
+- `Engine.disconnect_device(id)` (1.1.0): `st.gen += 1`, task anulat, driverul închis, scos din `devices` și din config
+  (overlay) pentru orice tip; NU adaugă excludere și NU pornește căutare. `AlertManager.drop_device` (închide în DB,
+  fără „Rezolvat”), `settings_log` („conexiune”), notificare. Istoricul rămâne în DB.
 - API: `POST /api/devices/<id>/disconnect` (app_password), `GET /api/devices/excluded`, `POST .../excluded/allow`,
-  `GET /api/daly/found` (+ pozițiile auto, `free`), `POST /api/daly/reject` (keys sau binding din ghid; app_password).
-- UI: `#sh-disc` în fișa bateriei; `devoff`: „Caută din nou” (poziție liberă) / „Deconectează”, „Găsite la căutare”
-  cu „Respinge”; panoul `excl`; ghid: valorile citite, nebifat dacă `ok:false`, „Respinge”.
+  `POST /api/daly/reject` (binding din ghid; app_password). `/api/daly/found` și `/api/daly/search` SCOASE (1.1.0).
+- UI: `#sh-disc` în fișa bateriei; `devoff`: „Deconectează”; panoul `excl` („Excluse de la căutare”); ghid: valorile
+  citite, nebifat dacă `ok:false`, „Respinge”.
+
+## Căutarea dispozitivelor doar la cerere (1.1.0-beta.1, publicată 2026-12-05)
+- Amper caută BMS-uri/invertoare NUMAI în: (1) ghidul de configurare (`/api/setup/scan`, `setup_scan`); (2) Setări →
+  „Adaugă dispozitiv” (`/api/devices/scan` + `/add`). Plus `install.sh` (`amper autoconfig`, doar porturile REPLACE și
+  pozițiile Daly `port: auto`, cablu + BLE prin `_autoconfig_daly_ble`). În rest serviciul nu deschide niciun port
+  serial nou și nu face scanare BLE. Citirea unui modul BLE fix își caută doar MAC-ul lui (`BleLink._resolve`).
+- La cerere: cablu = porturile libere din /dev/serial/by-id, toate protocoalele; BLE = Daly și JK (`daly_probe.probe`).
+  Utilizatorul alege ce se adaugă. Excluse (`links.py`) sărite peste tot.
+- `links.is_unlinked(cfg)`: fără `ble` și `port` gol/`auto`/`REPLACE-` → `make_driver` refuză („neconfigurat”);
+  Engine îl pune în `self.unconfigured` (nu se citește, nu apare în `/api/info` și în lista ghidului, fără alerte).
+  `build_devices`/`add_device`: Daly fără ble/port → `ValueError`.
+- Fără răspuns: `DeviceState.retry_delay` după `RETRY_STEPS` (engine.py): tăcere < 2 h → `poll_interval`, < 6 h →
+  30 s, apoi 120 s; doar pe legătura lui. Jurnal la schimbarea pasului.
+- Migrare (`links.migrate_auto_links`, în `Engine.__init__`): legăturile din `daly-auto.json` → config fix (`ble` +
+  `ble_name` sau `port`, + `address` 0x80/0x40), overlay `devices`, fișierul → `daly-auto.json.migrated`. Pozițiile
+  fără legătură rămân neconfigurate. Pe Pi-ul utilizatorului cele 3 Daly nu sunt legate fizic → doar nu răspund.
+- „Adaugă dispozitiv”: cartonașul „Porturile USB libere” (`daPortsHtml`, avertisment Arduino) cu „Nu atinge” pe fiecare
+  port liber → `GET /api/devices/ports` (doar lista, niciun port deschis: port, short, used_by, untouch) și
+  `POST /api/devices/untouch {port, on}` (excludere `kind: untouch`, „nu atinge (marcat din aplicație)”).
+  „Caută acum” din „Dispozitive inactive” → `showPanel("devadd")`.
+- Teste: `tests/test_daly_links.py` (niciun port/BLE în afara cazurilor 1–2, port USB nou neatins, deconectare fără
+  căutare, migrarea, reîncercarea rară pe aceeași legătură, excluse la căutare, API).
 
 ## BMS JK (1.0.0-beta.1, în pregătire; NETESTAT pe un JK real)
 - Cerut 2026-10-27: „configurare pentru majoritatea BMS-urilor” (JK vechi/noi, Daly vechi/noi; cablu și BT). Ordinea:
@@ -486,7 +509,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - Cablu (modulul RS485/UART, „NW”, 115200): `UART_READ_ALL`, `uart_frame_ok` (sumă u16 la [n]), `parse_tlv`
   (`TLV_LEN`), curent 0x84 = bitul 15 încărcare, temperaturi >100 → negative. `__main__.probe` încearcă JK după Daly.
 - Tip config `jk` (`ble:` sau `port:`); `BLE_TYPES` jk suportat; `scan_ble` ghicește „jk” după nume (`JK_NAME`).
-- NEFĂCUTE: JK04, JK-PB pe RS485 Modbus (seria nouă „inverter BMS”), detectarea automată JK ca la Daly (`port: auto`).
+- NEFĂCUTE: JK04, JK-PB pe RS485 Modbus (seria nouă „inverter BMS”), detectarea automată JK.
 
 ## BMS PACE / PowerCube (1.0.0-beta.2, 2026-10-28; NETESTAT pe o baterie reală)
 - Cerut 2026-10-28 („Da, începe”), după notele din manual (`docs/powercube-p15a.md`, PR #15).
@@ -668,6 +691,10 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   input 21 „Line Freq” ×0,01 Hz (verificat în V0.17), Voltronic QPIGS câmpul 1, Deye holding 79 ×0,01 (NEVERIFICAT),
   SRNE nimic; simulatorul dă 231 V / ~50 Hz la intrare. app.js `gridHz(ir)` (gol fără tensiune > 50 V): `invLine`
   (Cadrane), nodul Rețea (Flux), `v-grid` + `small.hz` (Carduri), `cl-grid` și fișa Rețea (Casă 3D).
+- Puterea din rețea acum (1.1.0-beta.1, cerută 2026-12-05, „la fiecare temă”; utilizatorul a ales puterea, nu energia):
+  `watts(ac_in_power)` (W < 1000 ≤ kW): `invLine` „rețea X W · V · Hz” (Cadrane), `Rețea <b>X W</b>` în `data-k="grid"`
+  (Flux; pe același rând, un rând în plus se suprapunea pe 320×568), `s-grid` „din rețea acum” (Carduri), `ct-grid`
+  (Casă 3D, exista deja).
 
 ## Ceasul fără RTC: alerte, pornire, citiri (1.0.0-beta.30, cerut 2026-12-01, după pana din 29→30.11)
 - Ce s-a întâmplat: a doua pornire cu ora salvată (14:16:52); timesyncd a sărit +2795 s la 15:04:01, între

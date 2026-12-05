@@ -12,7 +12,8 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from . import __version__, i18n
+from . import __version__, i18n, links
+from .links import is_unlinked
 from .drivers.base import DriverError
 from .models import PackReading
 
@@ -252,7 +253,7 @@ def make_app(engine) -> web.Application:
         devs = [dict(id=d["id"], name=d.get("name", d["id"]), type=d["type"],
                      kind=engine.devices[d["id"]].driver.kind, capacity_ah=d.get("capacity_ah"),
                      port=d.get("port"), ble=d.get("ble"), address=d.get("address"), baudrate=d.get("baudrate"))
-                for d in cfg["devices"]]
+                for d in cfg["devices"] if d["id"] in engine.devices]     # fără cele neconfigurate (fără legătură)
         wp = engine.notifier.webpush
         return _json(dict(devices=devs, auth=auth_.enabled, poll_interval=cfg["poll_interval"], version=__version__,
                           port=int((cfg.get("web") or {}).get("port") or 8080),
@@ -781,7 +782,8 @@ def make_app(engine) -> web.Application:
         return _json(dict(needed=setup_needed(cfg), done=bool(cfg.get("setup_done")), site_name=cfg.get("site_name") or "",
                           has_password=auth_.enabled, simulated=any(d["type"].startswith("sim_") for d in cfg["devices"]),
                           devices=[{k: d.get(k) for k in ("id", "name", "type", "port", "ble", "capacity_ah",
-                                                          "baudrate", "address")} for d in cfg["devices"]],
+                                                          "baudrate", "address")} for d in cfg["devices"]
+                                   if not is_unlinked(d)],
                           scan=scan_job))
 
     async def lang_srv(request):
@@ -953,47 +955,56 @@ def make_app(engine) -> web.Application:
         if (err := await confirm(request, body, f"deconectare {dev}")) is not None:
             return err
         res = engine.disconnect_device(dev)
-        if res["devices"] is not None:                  # config schimbat (Seplos scos, Daly fix → poziție liberă)
+        if res["devices"] is not None:                  # config schimbat: dispozitivul scos
             await asyncio.to_thread(save_overlay, cfg, {"devices": [d for d in res["devices"]
                                                                      if not d["type"].startswith("sim_")] or res["devices"]})
         return _json({"ok": True, **{k: v for k, v in res.items() if k != "devices"}})
 
     async def excluded_get(request):
-        from .drivers import daly_auto
-        return _json({"items": daly_auto.load_excluded()})
+        return _json({"items": await asyncio.to_thread(links.load_excluded)})
 
     async def excluded_allow(request):
-        from .drivers import daly_auto
         body = await request.json()
         idx = body.get("index")
-        items = await asyncio.to_thread(daly_auto.allow_again, None if idx is None else int(idx))
-        log.warning("module excluse: permise din nou (%s)", "toate" if idx is None else f"#{idx}")
+        items = await asyncio.to_thread(links.allow_again, None if idx is None else int(idx))
+        log.warning("excluse de la căutare: permise din nou (%s)", "toate" if idx is None else f"#{idx}")
         return _json({"items": items})
 
-    async def daly_found(request):
-        """Ce a încercat căutarea automată (legate sau respinse), cu valorile citite, plus pozițiile Daly."""
-        from .drivers import daly_auto
-        pos = [{"id": k, "name": st.cfg.get("name", k), "free": st.driver.inner is None, "link": st.driver.link_desc,
-                "state": st.driver.state}
-               for k, st in engine.devices.items() if isinstance(st.driver, daly_auto.DalyAutoDriver)]
-        return _json({"found": daly_auto.recent_found(), "positions": pos})
+    async def devices_ports(request):
+        """Porturile USB-serial de acum (doar lista din /dev/serial/by-id, niciun port nu se deschide): cine le
+        folosește și care sunt marcate „nu atinge” — pentru avertismentul din „Adaugă dispozitiv”."""
+        from .__main__ import list_ports
+        used, skip = setup_scan.used_ports(cfg), await asyncio.to_thread(links.untouched_ports)
+        return _json({"ports": [{"port": p, "short": p.rsplit("/", 1)[-1], "used_by": used.get(p),
+                                 "untouch": p in skip} for p in await asyncio.to_thread(list_ports)]})
+
+    async def devices_untouch(request):
+        """Bifat „nu atinge”: portul intră pe lista de excluse și căutările următoare nu-l mai deschid."""
+        from .__main__ import list_ports
+        body = await request.json()
+        port = str(body.get("port") or "")
+        if port not in await asyncio.to_thread(list_ports) and port not in links.untouched_ports():
+            return _json({"error": "Portul nu mai există."}, 404)
+        b = {"type": "uart", "port": port}
+        if body.get("on", True):
+            await asyncio.to_thread(links.exclude, b, port.rsplit("/", 1)[-1], "nu atinge (marcat din aplicație)",
+                                    links.UNTOUCH)
+        else:
+            await asyncio.to_thread(links.unexclude, b)
+        log.warning("port %s: %s", port, "nu atinge" if body.get("on", True) else "permis la căutare")
+        return await devices_ports(request)
 
     async def daly_reject(request):
-        """Respinge un modul găsit (ex. un egalizator activ): pe lista de excluse; dacă era legat, poziția se eliberează."""
-        from .drivers import daly_auto
+        """Respinge un modul găsit la căutare (ex. un egalizator activ): pe lista de excluse, nu mai apare la căutări."""
         body = await request.json()
         if (err := await confirm(request, body, "respingere modul")) is not None:
             return err
-        item = next((x for x in daly_auto.recent_found() if x["keys"] == body.get("keys")), None)
-        if not item and isinstance(body.get("binding"), dict) and (body["binding"].get("ble") or body["binding"].get("port")):
-            item = {"binding": body["binding"], "label": str(body.get("label") or "")[:60], "device": None}   # din ghid
-        if not item:
+        b = body.get("binding")
+        if not isinstance(b, dict) or not (b.get("ble") or b.get("port")):
             return _json({"error": "Modulul nu mai e în listă; caută din nou."}, 404)
-        if item["device"] and item["device"] in engine.devices and \
-                getattr(engine.devices[item["device"]].driver, "binding", None) is not None:
-            engine.disconnect_device(item["device"], "respins din aplicație (nu e BMS)")
-        else:
-            daly_auto.exclude(item["binding"], item["label"], "respins din aplicație (nu e BMS)")
+        b = {k: str(b[k]) for k in ("type", "ble", "name", "port") if b.get(k)}
+        await asyncio.to_thread(links.exclude, b, str(body.get("label") or "")[:60] or b.get("name") or b.get("ble")
+                                or b.get("port"), "respins la căutare (nu e BMS)")
         return _json({"ok": True})
 
     async def setup_finish(request):
@@ -1464,11 +1475,6 @@ def make_app(engine) -> web.Application:
         engine.alerts.reload_rules()
         return _json({"ok": True})
 
-    async def daly_search(request):
-        from .drivers import daly_auto
-        daly_auto.trigger()
-        return _json({"ok": True})
-
     async def debug(request):
         """Date brute de la un dispozitiv — util la punerea în funcțiune."""
         st = engine.devices.get(request.match_info["device"])
@@ -1497,7 +1503,6 @@ def make_app(engine) -> web.Application:
     app.router.add_get("/api/inverter/settings", inverter_get)
     app.router.add_post("/api/inverter/settings", inverter_set)
     app.router.add_post("/api/inverter/clock", inverter_clock)
-    app.router.add_post("/api/daly/search", daly_search)
     app.router.add_get("/api/user-alerts", user_alerts_list)
     app.router.add_post("/api/user-alerts", user_alerts_add)
     app.router.add_post("/api/user-alerts/{id:\\d+}", user_alerts_change)
@@ -1543,7 +1548,8 @@ def make_app(engine) -> web.Application:
     app.router.add_post("/api/devices/{device}/disconnect", device_disconnect)
     app.router.add_get("/api/devices/excluded", excluded_get)
     app.router.add_post("/api/devices/excluded/allow", excluded_allow)
-    app.router.add_get("/api/daly/found", daly_found)
+    app.router.add_get("/api/devices/ports", devices_ports)
+    app.router.add_post("/api/devices/untouch", devices_untouch)
     app.router.add_post("/api/daly/reject", daly_reject)
     app.router.add_get("/api/security", security_get)
     app.router.add_post("/api/update/channel", update_channel)
