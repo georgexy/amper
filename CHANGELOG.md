@@ -2,7 +2,7 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
-## 1.1.0-beta.1 — în pregătire
+## 1.1.0-beta.1 — 2026-12-05
 - Căutarea dispozitivelor doar la cerere: Amper caută BMS-uri și invertoare numai în ghidul de configurare și la
   Setări → „Adaugă dispozitiv” (pe cablu, toate tipurile cunoscute pe porturile USB libere; prin Bluetooth, Daly și JK).
   În rest nu mai deschide niciun port serial și nu mai caută prin Bluetooth. Căutarea Daly din fundal a fost scoasă;

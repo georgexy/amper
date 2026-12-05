@@ -475,7 +475,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - UI: `#sh-disc` în fișa bateriei; `devoff`: „Deconectează”; panoul `excl` („Excluse de la căutare”); ghid: valorile
   citite, nebifat dacă `ok:false`, „Respinge”.
 
-## Căutarea dispozitivelor doar la cerere (1.1.0-beta.1, în pregătire, cerut 2026-12-05)
+## Căutarea dispozitivelor doar la cerere (1.1.0-beta.1, publicată 2026-12-05)
 - Amper caută BMS-uri/invertoare NUMAI în: (1) ghidul de configurare (`/api/setup/scan`, `setup_scan`); (2) Setări →
   „Adaugă dispozitiv” (`/api/devices/scan` + `/add`). Plus `install.sh` (`amper autoconfig`, doar porturile REPLACE și
   pozițiile Daly `port: auto`, cablu + BLE prin `_autoconfig_daly_ble`). În rest serviciul nu deschide niciun port

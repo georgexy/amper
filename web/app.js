@@ -440,7 +440,7 @@ function invLine({ inv, ir }) {
   if (!inv) return "";
   if (!ir) return `${esc(inv.name)}: fără date ${inv.error ? "(" + esc(inv.error) + ")" : ""}`;
   // puterea luată acum din rețea (W sub 1000, kW peste; cerută 2026-12-05), apoi tensiunea și frecvența
-  const grid = [ir.ac_in_power != null ? watts(ir.ac_in_power, false) : "",
+  const grid = [ir.ac_in_power != null ? watts(ir.ac_in_power, false).replace(" ", "\u00a0") : "",
     gridHz(ir) ? `${num(ir.ac_in_voltage, 0)} V · ${gridHz(ir)}` : ""].filter(Boolean).join(" · ");
   return `${esc(inv.name)}: ${esc(ir.status || "–")}, ${num(ir.battery_voltage, 1)} V, ${num(ir.inverter_temp, 0)} °C` +
     (grid ? `, rețea ${grid}` : "") +
@@ -611,7 +611,7 @@ const carduri = {
     put(root, "v-grid", kv(ir?.ac_in_voltage, "V") + (gridHz(ir) ? `<small class="hz">${gridHz(ir)}</small>` : ""));
     put(root, "s-pv", h.today.pv_kwh == null ? "" : `produs azi <b>${num(h.today.pv_kwh, 1)} kWh</b>`);
     put(root, "s-load", h.today.load_kwh == null ? "" : `consumat azi <b>${num(h.today.load_kwh, 1)} kWh</b>`);
-    put(root, "s-grid", ir ? `din rețea acum <b>${watts(ir.ac_in_power ?? 0, false)}</b>` : "");
+    put(root, "s-grid", ir ? `din rețea acum <b>${watts(ir.ac_in_power ?? 0, false).replace(" ", "\u00a0")}</b>` : "");
     root.querySelector('[data-bar="grid"]').style.width = ir?.ac_in_voltage > 50 ? "100%" : "0";
   },
 };
