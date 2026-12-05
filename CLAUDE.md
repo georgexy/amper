@@ -691,6 +691,10 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   input 21 „Line Freq” ×0,01 Hz (verificat în V0.17), Voltronic QPIGS câmpul 1, Deye holding 79 ×0,01 (NEVERIFICAT),
   SRNE nimic; simulatorul dă 231 V / ~50 Hz la intrare. app.js `gridHz(ir)` (gol fără tensiune > 50 V): `invLine`
   (Cadrane), nodul Rețea (Flux), `v-grid` + `small.hz` (Carduri), `cl-grid` și fișa Rețea (Casă 3D).
+- Puterea din rețea acum (1.1.0-beta.1, cerută 2026-12-05, „la fiecare temă”; utilizatorul a ales puterea, nu energia):
+  `watts(ac_in_power)` (W < 1000 ≤ kW): `invLine` „rețea X W · V · Hz” (Cadrane), `Rețea <b>X W</b>` în `data-k="grid"`
+  (Flux; pe același rând, un rând în plus se suprapunea pe 320×568), `s-grid` „din rețea acum” (Carduri), `ct-grid`
+  (Casă 3D, exista deja).
 
 ## Ceasul fără RTC: alerte, pornire, citiri (1.0.0-beta.30, cerut 2026-12-01, după pana din 29→30.11)
 - Ce s-a întâmplat: a doua pornire cu ora salvată (14:16:52); timesyncd a sărit +2795 s la 15:04:01, între

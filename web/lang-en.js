@@ -407,6 +407,7 @@ const EN = {
   "Respingi {0}? Nu va mai fi legat automat.": "Reject {0}? It will no longer be linked automatically.",
   "Respingi {0}? Nu va mai fi legat automat; poziția lui devine liberă.": "Reject {0}? It will no longer be linked automatically; its slot becomes free.",
   "Respingi {0}? Nu va mai fi legat automat (se poate permite din nou din Setări).": "Reject {0}? It will no longer be linked automatically (it can be allowed again in Settings).",
+  "din rețea acum": "from grid now", "rețea # W": "grid # W", "rețea # kW": "grid # kW",
   // căutarea doar la cerere (2026-12-05)
   "Excluse de la căutare": "Excluded from search", "Caută acum": "Search now",
   "1 port sau modul exclus de la căutare": "1 port or module excluded from search",

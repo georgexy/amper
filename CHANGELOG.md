@@ -17,6 +17,8 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 - „Adaugă dispozitiv” spune că se vor încerca porturile USB libere (un Arduino, de exemplu, se resetează când i se
   deschide portul) și are „Nu atinge” la fiecare port liber. „Excluse de la căutare” cuprinde porturile marcate așa și
   modulele respinse; căutarea nu le încearcă.
+- Puterea luată acum din rețea, pe fiecare temă (W sub 1000, kW peste): Cadrane pe rândul invertorului, Flux lângă
+  „Rețea”, Carduri sub „Rețea” („din rețea acum”); Casă 3D o avea deja pe eticheta „Rețea”.
 
 ## 1.0.0 — 2026-12-03
 Prima versiune stabilă (aceeași cu 1.0.0-beta.31, testată pe instalația de referință).

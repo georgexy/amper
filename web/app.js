@@ -439,8 +439,11 @@ const gridHz = (ir) => (ir?.ac_in_voltage > 50 && ir?.ac_in_freq > 1 ? `${num(ir
 function invLine({ inv, ir }) {
   if (!inv) return "";
   if (!ir) return `${esc(inv.name)}: fără date ${inv.error ? "(" + esc(inv.error) + ")" : ""}`;
+  // puterea luată acum din rețea (W sub 1000, kW peste; cerută 2026-12-05), apoi tensiunea și frecvența
+  const grid = [ir.ac_in_power != null ? watts(ir.ac_in_power, false) : "",
+    gridHz(ir) ? `${num(ir.ac_in_voltage, 0)} V · ${gridHz(ir)}` : ""].filter(Boolean).join(" · ");
   return `${esc(inv.name)}: ${esc(ir.status || "–")}, ${num(ir.battery_voltage, 1)} V, ${num(ir.inverter_temp, 0)} °C` +
-    (gridHz(ir) ? `, rețea ${num(ir.ac_in_voltage, 0)} V · ${gridHz(ir)}` : "") +
+    (grid ? `, rețea ${grid}` : "") +
     (ir.fault_code ? `, DEFECT ${ir.fault_code}: ${esc(ir.fault_text || "")}` : "") +
     (ir.warnings?.length ? `, avertisment: ${esc(ir.warnings.join("; "))}` : "");
 }
@@ -532,7 +535,9 @@ const flux = {
     put(root, "load", watts(ir?.load_power));
     const gridOn = ir?.ac_in_voltage > 50;
     root.querySelector('[data-k-cls="grid"]').classList.toggle("dim", !gridOn);
-    put(root, "grid", ir?.ac_in_voltage == null ? "Rețea" : `Rețea<br>${num(ir.ac_in_voltage, 0)} V${gridHz(ir) ? ` · ${gridHz(ir)}` : ""}`);
+    // puterea luată acum din rețea, pe rândul „Rețea” (un rând în plus nu încape pe ecranele mici)
+    const gw = ir ? ` <b>${watts(ac, false)}</b>` : "";
+    put(root, "grid", ir?.ac_in_voltage == null ? `Rețea${gw}` : `Rețea${gw}<br>${num(ir.ac_in_voltage, 0)} V${gridHz(ir) ? ` · ${gridHz(ir)}` : ""}`);
     put(root, "inv", ir ? `Invertor · ${num(ir.inverter_temp, 0)} °C<b>${esc(ir.status || "–")}</b>`
       : h.inv ? `${esc(h.inv.name)}: fără date` : "");
     modeClass(root.querySelector(".f-batt"), h, "f-batt");
@@ -573,7 +578,7 @@ const carduri = {
     <section class="card c-list">${[["pv", "Panouri solare", "--sun", "sun"], ["load", "Consum casă", "--load", "home"],
       ["bat", "Baterie", "--charge", "batt"], ["grid", "Rețea", "--muted", "grid"]].map(([k, l, c, i]) => `
       <div class="c-it" style="--ic:var(${c})" data-it="${k}"><div class="c-ico">${icon(i)}</div>
-        <div class="m"><div class="k"><span data-k="l-${k}">${l}</span>${k === "pv" ? PV_I : ""}</div><div class="tr"><i data-bar="${k}"></i></div>${k === "pv" || k === "load" ? `<div class="s" data-k="s-${k}"></div>` : ""}</div><div class="v" data-k="v-${k}">–</div></div>`).join("")}</section>`,
+        <div class="m"><div class="k"><span data-k="l-${k}">${l}</span>${k === "pv" ? PV_I : ""}</div><div class="tr"><i data-bar="${k}"></i></div>${k !== "bat" ? `<div class="s" data-k="s-${k}"></div>` : ""}</div><div class="v" data-k="v-${k}">–</div></div>`).join("")}</section>`,
   update(root, h) {
     const { b, ir, bp } = h;
     put(root, "st", `${h.ir ? esc(ir.status || "") : "Invertor: fără date"}${ir ? ` · ${num(ir.inverter_temp, 0)} °C` : ""} ›`);
@@ -606,6 +611,7 @@ const carduri = {
     put(root, "v-grid", kv(ir?.ac_in_voltage, "V") + (gridHz(ir) ? `<small class="hz">${gridHz(ir)}</small>` : ""));
     put(root, "s-pv", h.today.pv_kwh == null ? "" : `produs azi <b>${num(h.today.pv_kwh, 1)} kWh</b>`);
     put(root, "s-load", h.today.load_kwh == null ? "" : `consumat azi <b>${num(h.today.load_kwh, 1)} kWh</b>`);
+    put(root, "s-grid", ir ? `din rețea acum <b>${watts(ir.ac_in_power ?? 0, false)}</b>` : "");
     root.querySelector('[data-bar="grid"]').style.width = ir?.ac_in_voltage > 50 ? "100%" : "0";
   },
 };
