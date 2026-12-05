@@ -2381,7 +2381,7 @@ function renderUpdate() {
   $("#up-beta").checked = r.channel === "beta";
   const last = r.last_check ? `${dateTime(r.last_check)} (${r.last_check_auto ? "automat" : "manual"})` : "niciodată";
   $("#up-now").innerHTML = `
-    <div class="row"><span>Versiunea instalată: <b>${esc(r.version || "?")}</b>${r.channel === "beta" ? ' <span class="role">beta</span>' : ""}</span>
+    <div class="row"><span>Versiunea instalată: <b>${esc(r.version || "?")}</b>${/-beta/i.test(r.version || "") ? ' <span class="role">beta</span>' : ""}</span>
       <span class="t">${inst.at ? tf("instalată la {0}", dateTime(inst.at)) : ""}</span></div>
     <div class="row"><span>${esc(tf("Ultima căutare: {0}", last))}</span>
       <span class="t">${r.check_error ? esc(r.check_error) : r.latest && !r.available ? "Ai ultima versiune." : ""}</span></div>`;
