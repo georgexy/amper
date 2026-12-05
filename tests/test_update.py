@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import release  # noqa: E402
 
-REPO = "georgexy/amper"
+REPO = "georgexy/amper-releases"
 API = f"https://api.github.com/repos/{REPO}/releases"
 
 
@@ -115,8 +115,8 @@ class Env:
 
     now = 1_900_000_000
 
-    def updater(self, channel="stable", keys=None, **kw):
-        return up.Updater({"database": str(self.db), "update": {"repo": REPO, "channel": channel}},
+    def updater(self, channel="stable", keys=None, repo=REPO, **kw):
+        return up.Updater({"database": str(self.db), "update": {"repo": repo, "channel": channel}},
                           opt_dir=str(self.opt), link=str(self.link), etc_dir=str(self.etc),
                           data_dir=str(self.data), state_dir=str(self.tmp / "state"),
                           keys=[self.pub] if keys is None else keys, fetch=self.fetch, run=self.run,
@@ -139,6 +139,26 @@ def test_version_order():
     assert not up.newer("1.2.0", "1.2.0")
     with pytest.raises(ValueError):
         up.parse_version("1.2")
+
+
+# ---------------------------------------------------------------- de unde vin versiunile
+def test_old_repo_in_config_moves_to_amper_releases(tmp_path):
+    """Sursa (georgexy/amper) devine privată: implicit și un config cu repo-ul vechi scris explicit caută versiunile
+    în georgexy/amper-releases (2026-12-05)."""
+    from amper.config import DEFAULTS
+    assert DEFAULTS["update"]["repo"] == "georgexy/amper-releases"
+    for old in ("georgexy/amper", "GeorgeXY/Amper", " georgexy/amper/ ", None, ""):
+        assert up.release_repo(old) == "georgexy/amper-releases"
+    assert up.release_repo("altcineva/amper") == "altcineva/amper"          # un fork rămâne cum e
+    e = Env(tmp_path)
+    e.publish("0.3.0")                                                      # publicată doar în amper-releases
+    asked, fetch = [], e.fetch
+    e.fetch = lambda url, *a, **k: (asked.append(url), fetch(url, *a, **k))[1]
+    for repo in ("georgexy/amper", None):
+        u = e.updater(repo=repo)
+        assert u.repo == "georgexy/amper-releases"
+        assert u.check()["available"] and u.status()["latest"]["version"] == "0.3.0"
+    assert asked and all("/georgexy/amper-releases/" in x for x in asked)
 
 
 # ---------------------------------------------------------------- lansarea

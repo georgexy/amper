@@ -303,7 +303,8 @@ python -m pytest
 **Lansarea unei versiuni:** se mărește `__version__` în `amper/__init__.py` și se scrie secțiunea ei în
 `CHANGELOG.md` (în română, apare în aplicație), apoi GitHub → Actions → **Lansează versiunea** → *Run workflow*.
 Workflow-ul rulează testele, construiește `amper-<ver>.tar.gz` + `manifest.json`, le semnează cu cheia din secretul
-`AMPER_SIGNING_KEY` și le publică ca GitHub Release. O versiune `x.y.z-beta.N` iese ca pre-release (canalul beta).
+`AMPER_SIGNING_KEY` și le publică ca GitHub Release în repo-ul public `georgexy/amper-releases` (de acolo le caută
+Pi-urile; secretul `RELEASES_TOKEN`). O versiune `x.y.z-beta.N` iese ca pre-release (canalul beta).
 
 **Cheia de semnare (o singură dată):** `python tools/release.py keygen` pe laptop. Cheia privată → GitHub, repo →
 Settings → Secrets and variables → Actions → secretul `AMPER_SIGNING_KEY` (și o copie într-un loc sigur); cheia

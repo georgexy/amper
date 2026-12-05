@@ -1,7 +1,8 @@
 # Imaginea SD Amper (tools/build-image.sh), construită pe un calculator ARM ca Pi-ul (fără emulare).
 #
 #   GitHub → Actions → „Imaginea SD” → Run workflow: construiește imaginea versiunii din amper/__init__.py și o
-#   adaugă la versiunea publicată v<versiune> (fișierele amper-<versiune>.img.xz și .sha256).
+#   adaugă la versiunea publicată v<versiune> din repo-ul public georgexy/amper-releases (fișierele
+#   amper-<versiune>.img.xz și .sha256), cu secretul RELEASES_TOKEN (Contents: Read and write pe amper-releases).
 #   La un PR care schimbă instalarea: doar o construiește și o verifică (rămâne 3 zile la „Artifacts”).
 name: Imaginea SD
 
@@ -44,11 +45,16 @@ jobs:
           retention-days: 3
           compression-level: 0
 
-      - name: Adaugă imaginea la versiunea publicată
+      - name: Adaugă imaginea la versiunea publicată (amper-releases)
         if: github.event_name == 'workflow_dispatch'
         run: |
           VER="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' amper/__init__.py)"
-          gh release view "v$VER" >/dev/null || { echo "::error::Versiunea v$VER nu e publicată încă (întâi „Lansează versiunea”)"; exit 1; }
-          gh release upload "v$VER" dist/amper-*.img.xz dist/amper-*.img.xz.sha256 --clobber
+          [ -n "$GH_TOKEN" ] || { echo "::error::Lipsește secretul RELEASES_TOKEN (token fine-grained pentru $RELEASES_REPO, Contents: Read and write)."; exit 1; }
+          code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$RELEASES_REPO")"
+          [ "$code" != 401 ] || { echo "::error::Secretul RELEASES_TOKEN nu mai e valabil (a expirat sau a fost revocat). Fă un token nou pentru $RELEASES_REPO (Contents: Read and write) și pune-l în secretul RELEASES_TOKEN."; exit 1; }
+          [ "$code" = 200 ] || { echo "::error::Tokenul RELEASES_TOKEN nu vede $RELEASES_REPO (HTTP $code)."; exit 1; }
+          gh release view "v$VER" --repo "$RELEASES_REPO" >/dev/null || { echo "::error::Versiunea v$VER nu e publicată încă în $RELEASES_REPO (întâi „Lansează versiunea”)"; exit 1; }
+          gh release upload "v$VER" dist/amper-*.img.xz dist/amper-*.img.xz.sha256 --clobber --repo "$RELEASES_REPO"
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_REPO: georgexy/amper-releases

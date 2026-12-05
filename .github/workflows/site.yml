@@ -1,5 +1,10 @@
-# Site-ul de prezentare (folderul site/) pe GitHub Pages: https://georgexy.github.io/amper/
-# O singură dată: Settings → Pages → Source: „GitHub Actions”.
+# Site-ul de prezentare (folderul site/) pe GitHub Pages din repo-ul public georgexy/amper-releases:
+#   https://georgexy.github.io/amper-releases/
+# Sursa (georgexy/amper) devine privată, deci site-ul nu mai stă aici: workflow-ul pune conținutul folderului site/
+# pe ramura gh-pages din amper-releases (doar site-ul, fără sursă), cu secretul RELEASES_TOKEN (token fine-grained
+# pentru amper-releases, Contents: Read and write).
+# O singură dată, după prima rulare: amper-releases → Settings → Pages → Build and deployment → Source:
+# „Deploy from a branch”, Branch: gh-pages, folderul „/ (root)” → Save.
 name: Site
 
 on:
@@ -10,24 +15,49 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  RELEASES_REPO: georgexy/amper-releases
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+
+      - name: Tokenul pentru amper-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Lipsește secretul RELEASES_TOKEN (token fine-grained pentru $RELEASES_REPO, Contents: Read and write)."
+            exit 1
+          fi
+          code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$RELEASES_REPO")"
+          if [ "$code" = 401 ]; then
+            echo "::error::Secretul RELEASES_TOKEN nu mai e valabil (a expirat sau a fost revocat). Fă un token nou pentru $RELEASES_REPO (Contents: Read and write) și pune-l în secretul RELEASES_TOKEN."
+            exit 1
+          fi
+          [ "$code" = 200 ] || { echo "::error::Tokenul RELEASES_TOKEN nu vede $RELEASES_REPO (HTTP $code)."; exit 1; }
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
+      - name: Publică site-ul pe ramura gh-pages din amper-releases
+        run: |
+          out="$RUNNER_TEMP/pages"
+          mkdir -p "$out"
+          cp -a site/. "$out/"
+          touch "$out/.nojekyll"                     # fișierele se servesc exact cum sunt
+          cd "$out"
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Site din georgexy/amper@${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${RELEASES_REPO}.git" gh-pages
+          echo "Site publicat pe gh-pages: https://georgexy.github.io/amper-releases/" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}

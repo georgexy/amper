@@ -292,6 +292,37 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   `tests.yml` rulează testele la push/PR. Cheia publică e în `amper/update_key.py` (2026-10-27); privata e doar
   secretul repo-ului `AMPER_SIGNING_KEY` (pus de utilizator) și copia lui personală.
 
+## Versiunile publice în georgexy/amper-releases (1.1.0-beta.2, 2026-12-05)
+- Motiv: georgexy/amper (sursa) devine PRIVAT; Pi-urile caută actualizările anonim prin API-ul GitHub Releases, deci
+  versiunile, imaginea SD și site-ul stau în repo-ul PUBLIC `georgexy/amper-releases` (fără sursă: doar README pe
+  `main`, versiunile ca Releases, site-ul pe ramura `gh-pages`). Atenție: arhiva `amper-<ver>.tar.gz` și imaginea SD
+  conțin programul (Python + web/), deci codul aplicației rămâne citibil; privat devin istoricul, testele, uneltele,
+  CLAUDE.md, docs/.
+- `update.release_repo`: implicit `update.RELEASES_REPO` = „georgexy/amper-releases”; „georgexy/amper” scris explicit
+  în config (orice majuscule, „/” la capăt) → același; alt repo (fork) rămâne. `config.DEFAULTS` la fel.
+- Secretul `RELEASES_TOKEN` în georgexy/amper: token fine-grained DOAR pentru amper-releases, Contents: Read and write,
+  FĂRĂ dată de expirare (pus de utilizator 2026-12-05). Fiecare workflow îl verifică întâi (lipsă / 401 = expirat sau
+  revocat / alt cod) și pică cu mesaj clar.
+- `release.yml`: publică în amper-releases (tag pe `main` de acolo, fără `--target`), apoi TRANZIȚIE: și în
+  georgexy/amper (pasul „Publicare și în georgexy/amper (tranziție)” + verificarea „deja publicată” de acolo).
+  `image.yml`: imaginea doar în amper-releases. `site.yml`: `site/` + `.nojekyll` → commit unic, `--force` pe
+  `gh-pages` din amper-releases → https://georgexy.github.io/amper-releases/ (Pages: „Deploy from a branch”,
+  gh-pages, / (root) — activat de utilizator). `copy-release.yml` (Run workflow, tag): copiază o versiune publicată
+  din georgexy/amper în amper-releases, fișierele neschimbate (semnătura originală); folosit pentru v1.0.0.
+  Sesiunea lui Claude NU poate crea release-uri direct (403), doar prin workflow-uri.
+- Revenirea (`Updater.rollback`, paznicul, `revenire*` de pe card) folosește doar `/opt/amper-<ver>` și copiile
+  locale; nu descarcă nimic, deci versiunile vechi nu trebuie copiate pentru ea.
+- Aplicația de coduri Pro (`site/coduri`) nu cere nimic de la GitHub (semnează local, WebCrypto); `pro-code.yml`
+  merge și pe repo privat. Adresa nouă …/amper-releases/coduri/; localStorage e pe originea georgexy.github.io, dar
+  aplicația pusă pe ecranul iPhone-ului are adresa veche → se pune din nou pe ecran și se lipește din nou cheia.
+- Pașii rămași (în ordine): (1) utilizatorul instalează 1.1.0-beta.2 pe Pi și verifică (Setări → Actualizări →
+  „Caută actualizări” găsește versiunile din amper-releases); (2) Pi-urile cunoscuților (canal stabil, caută în
+  georgexy/amper) trec doar instalând o versiune STABILĂ care conține mutarea → o stabilă (1.1.0) publicată dublu
+  și instalată de ei ÎNAINTE de trecerea pe privat (altfel rămân fără actualizări: „Nu există încă nicio versiune
+  publicată”, doar reinstalare de pe imagine); (3) utilizatorul trece georgexy/amper pe privat; (4) Claude scoate
+  publicarea dublă din `release.yml` (pasul de tranziție + verificarea din „Versiunea”) și `copy-release.yml`
+  rămâne doar dacă mai trebuie.
+
 ## Cum lucrăm (stabilit cu utilizatorul 2026-10-27)
 - Utilizatorul cere modificările; Claude le face, le verifică (teste + simulator/browser), face PR-ul, îl include
   (merge) când testele trec și **lansează singur** versiunea: întâi **beta** (`x.y.z-beta.N`, pre-release), pe care
@@ -497,7 +528,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - Teste: `tests/test_daly_links.py` (niciun port/BLE în afara cazurilor 1–2, port USB nou neatins, deconectare fără
   căutare, migrarea, reîncercarea rară pe aceeași legătură, excluse la căutare, API).
 
-## Dispozitivele pe cablu legate de mufa USB (1.1.0-beta.2, în pregătire, cerut 2026-12-05)
+## Dispozitivele pe cablu legate de mufa USB (1.1.0-beta.2, publicată 2026-12-05, cerut 2026-12-05)
 - Motiv: RS485-ul Seplos e CH340 (1a86:7523) fără număr de serie → by-id `usb-1a86_USB_Serial-if00-port0`; un Arduino
   Uno clonă (tot CH340) primește același nume → Amper putea deschide Arduino-ul (care se resetează). Pe Pi-ul de
   referință: Seplos pe `…-usb-0:1.4:1.0-port0`, Growatt (Exar 04e2:1410) pe `…-usb-0:1.1:1.0-port0`.
@@ -577,7 +608,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   `site_name` pe rândul `#site-line` („📍 nume”, varianta C aleasă din 3 machete) și în `document.title`.
 - Coduri: `.github/workflows/pro-code.yml` (Actions → „Cod Pro” → ID; codul în rezumatul rulării — public, dar
   merge doar pe acel Pi) sau `AMPER_SIGNING_KEY=… python tools/release.py pro <ID>`.
-- Aplicația de coduri (cerută 2026-10-28): `site/coduri/index.html` → https://georgexy.github.io/amper/coduri/
+- Aplicația de coduri (cerută 2026-10-28): `site/coduri/index.html` → https://georgexy.github.io/amper-releases/coduri/ (până la 2026-12: …/amper/coduri/)
   (noindex, fără link de pe site). Cheia privată se lipește o dată, se verifică cu `PUBLIC_KEYS` (copiate din
   `update_key.py` — țin-le sincron!) și se ține doar în localStorage; semnează cu WebCrypto Ed25519 (PKCS#8 din seed),
   același cod ca `edition.make_code` (verificat în test cu Chromium). Evidența codurilor date: localStorage.

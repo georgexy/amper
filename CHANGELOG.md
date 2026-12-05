@@ -2,7 +2,9 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
-## 1.1.0-beta.2 — în pregătire
+## 1.1.0-beta.2 — 2026-12-05
+- Versiunile noi vin dintr-un loc nou (georgexy/amper-releases). Pi-ul trece singur acolo după această actualizare,
+  fără nicio setare de schimbat.
 - Setări → Actualizări: eticheta „beta” de lângă versiunea instalată apare doar dacă versiunea chiar e de test; înainte
   apărea și la o versiune stabilă, dacă era bifat „Primește versiunile de test (beta)”.
 - Dispozitivele pe cablu sunt legate de mufa USB în care e băgat adaptorul, nu de numele adaptorului. Două adaptoare
