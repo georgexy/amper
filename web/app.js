@@ -846,7 +846,20 @@ function socOther(d) {
   const amper = socSrc() === "amper";
   return `<small class="soc-alt ${i.mismatch ? "bad" : ""}" title="${esc(i.mismatch || "")}">${amper ? "BMS" : "Amper"} ${num(amper ? i.soc_bms : i.soc, 0)}%</small>`;
 }
-const socApprox = (d) => (socSrc() === "amper" && d.soc_info && !d.soc_info.anchored ? `<span class="soc-tilde" title="${esc(t("aproximativ, până la prima încărcare completă"))}">~</span>` : "");
+// „~” = neancorat (până la prima încărcare completă); atingerea spune și de unde a pornit (cerut 2026-12-06)
+const SOC_START = { bms: "pornit de la SOC-ul din BMS", module: "pornit de la celelalte module din bancă",
+  tensiune: "pornit după tensiune" };
+function socApproxText(i) {
+  const from = SOC_START[i.start_from];
+  return t("aproximativ, până la prima încărcare completă") + (from ? "; " + t(from) : "");
+}
+const socApprox = (d) => (socSrc() === "amper" && d.soc_info && !d.soc_info.anchored ? `<span class="soc-tilde" title="${esc(socApproxText(d.soc_info))}" data-tip="${esc(socApproxText(d.soc_info))}">~</span>` : "");
+document.addEventListener("click", (e) => {
+  const tip = e.target.closest(".soc-tilde[data-tip]");
+  if (!tip) return;
+  e.stopPropagation();
+  toast(tip.dataset.tip);
+}, true);
 function renderSocSrc() {
   $$("#soc-src button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === socSrc()));
 }

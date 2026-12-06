@@ -827,6 +827,8 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - Bulk: `Engine.read_bulk()` (maintenance_loop, la oră; Growatt `read_holding([35])` × 0,1, un bloc) → meta
   `charge_voltage`; `Engine.charge_voltage()` = config `soc_est.bulk_v` sau cea citită; `pack_info()[...]["bulk_v"]`.
 - Migrare: `soc_est` salvează `rule`; starea fără `rule` = `capacity.RULE` → `anchored` False, `full_ts` None („~”).
+  SCOS în 1.1.0-beta.3 (cerut 2026-12-06): ancora rămâne după orice actualizare; `rule` se salvează doar pentru revenirea
+  la versiuni vechi.
   `capacity.scan`: meta `capacity_rule` ≠ `RULE` → `clear_capacity()` (și „test”: și el pornea de la plinul vechi) +
   `capacity_scan` = 0 → refăcute din tot istoricul. `forecast_bank`: SOC Amper doar cu `anchored`, altfel BMS.
 - Teste: `tests/test_full_tail.py` (20 A cu celula 3,45 V nu e plin; 1 A la 52,6 V nu; 0,5 A la 55,3 V 10 min da;
@@ -940,6 +942,32 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - API: `GET /api/soc`, `POST /api/soc/source {source}`, `POST /api/capacity/test {action, threshold}`;
   `GET /api/capacity` + `learned`, `full_ago`, `test`. UI: `#soc-src` (Bateriile), `socOther`/`socApprox` pe carduri,
   `capRel`/`capTest` în view-capacity.
+
+## SOC fără ancoră: punctul de plecare (1.1.0-beta.3, publicată 2026-12-06)
+- Motiv: exportul 05–06.12 (3 × Daly 105 Ah în paralel, BLE, toate neancorate): la 06:00 media celulelor
+  3,255/3,261/3,258 V, |I| < 2 A, SOC BMS 0/38/56 %, SOC Amper 20/30/29 % (Daly 1 moștenea decalajul BMS-ului).
+  Numărarea Ah era corectă (29,0/25,7/22,9 Ah peste noapte). Capacitățile învățate 91,8 m / 76,1 r / 69,8 m Ah.
+- `soc_est._start` (prima citire a unui modul): (a) mediana SOC-ului Amper al modulelor ANCORATE din bancă dacă banca
+  e aproape în repaus (|I| ≤ 5 % C, `NEAR_REST_C`); (b) SOC-ul BMS dacă e plauzibil (`_bms_bad`: aceleași reguli de
+  tensiune ca nepotrivirea, + cel mult `BAND` 15 puncte de mediana BMS a celorlalte); (c) mediana BMS a celorlalte
+  (toate la ≤ 15 de ea și plauzibilă), altfel `volt_soc(avg)` (sub 3,21 V `ocv_soc`, deasupra mijlocul benzii
+  `VOLT_BANDS` 25/50/75/92 % la ≤3,27/3,31/3,34/peste — NEVERIFICAT, aproximativ). „Aceeași bancă” = citit în ultimele
+  `GAP_S` și tensiunea pachetului la ± `BANK_DV` 0,05 V (`_peers`, din `self.last`, nesalvat). `start_until` =
+  `START_WAIT` 120 s: un modul care apare abia acum (pornirea serviciului) reface plecarea (deplasare a lui `ah_out`).
+  `start_from` (bms | module | tensiune; None pentru stările vechi) în `soc_info` (doar neancorat) și salvat.
+  app.js: `socApprox` → `data-tip` (`socApproxText`, `SOC_START`), atingerea lui „~” = toast (nu deschide cardul).
+- Constrângerea de paralel (`_bank`: banca în repaus 30 min, |I| < 2 % C, tensiunile în 0,05 V → modulele neancorate
+  trase spre mediana băncii) a fost făcută și SCOASĂ în aceeași zi (cerut 2026-12-06, „să nu complicăm”, calcul valabil
+  pe orice instalație): pe exportul real nu pornea niciodată (Daly dă tensiunea pachetului din 0,1 în 0,1 V, citirile
+  BLE pe rând → ΔV ≤ 0,05 V doar 35 % din timp). Nu o pune la loc fără cerere.
+- Ancorele șterse de schimbarea regulii „plin”: `RULE` și salvarea lui au apărut în 8a7286f (02.12) → 1.0.0-beta.31 /
+  1.0.0 (03.12). La prima pornire cu ele, ORICE stare salvată fără `rule` → `anchored` False, `full_ts` None (toate
+  modulele care aveau stare). De atunci un modul se ancorează doar cu coada încărcării (`capacity.Tail`). Din 1.1.0-beta.3 o actualizare nu mai
+  șterge ancorele.
+- Teste: `tests/test_soc_est.py` (14 % față de 54/65 la 3,275 V; module apărute la pornire; din ancorate și din
+  tensiune); `tests/test_full_tail.py::test_anchor_survives_an_update`. Verificat pe exportul 05–06.12: Daly 1 (BMS 14 %)
+  pornește de la 59 % („module”). Limită: „aceeași bancă” = tensiunea pachetului ± 0,05 V, iar la Daly (0,1 V) asta
+  ține doar ~35 % din timp → la pornire vecinii pot lipsi și modulul pleacă din BMS-ul lui.
 
 ## Bateriile → „Setări și rapoarte”; prognoza pornită/oprită, alerte generator separate (1.0.0-beta.28, cerut 2026-11-23)
 - `view-batmore` (rândul `#bm-row` sub module) conține `#fc-row`, `#rep-row`, `#cap-row`, `#ch-row`; „înapoi” din

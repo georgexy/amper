@@ -2,6 +2,14 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.1.0-beta.3 — 2026-12-06
+- SOC-ul calculat de Amper, pentru modulele care n-au avut încă o încărcare completă („~”): nu mai pornește orbește de
+  la SOC-ul din BMS. Dacă alte module din aceeași bancă au avut încărcarea completă, pornește de la ele; dacă SOC-ul
+  din BMS e departe de al celorlalte module la aceeași tensiune, pornește de la al lor; altfel după tensiune.
+  Atingerea lui „~” spune de unde a pornit.
+- O actualizare nu mai șterge „încărcarea completă” ținută minte de Amper pentru fiecare modul (la 1.0.0 se ștersese,
+  așa că modulele au rămas cu „~” până la următoarea încărcare completă).
+
 ## 1.1.0-beta.2 — 2026-12-05
 - Versiunile noi vin dintr-un loc nou (georgexy/amper-releases). Pi-ul trece singur acolo după această actualizare,
   fără nicio setare de schimbat.

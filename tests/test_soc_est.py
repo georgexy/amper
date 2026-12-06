@@ -197,3 +197,59 @@ def test_relative_capacity_from_nights(tmp_path, monkeypatch):
     learned = capacity.learned(db, packs, now=T0 + 6 * 86400)
     assert learned["a"]["kind"] == "measured" and learned["b"]["kind"] == "relative"
     assert learned["b"]["cap"] == pytest.approx(95 * 0.8, abs=0.5)
+
+
+# ---------------- punctul de plecare fără ancoră (cerut 2026-12-06) ----------------
+# Banca din exportul 05–06.12: 3 × Daly 105 Ah în paralel, toate neancorate, aceeași tensiune.
+def bank_rd(dev, t, soc, cur, cell):
+    r = rd(t, soc, cur, cell)
+    r.device_id = dev
+    return r
+
+
+def run_bank(est, t, socs: dict, cur, cell, minutes, step=20):
+    """Toate modulele citite la rând, la aceeași tensiune, `minutes` minute."""
+    for _ in range(int(minutes * 60 / step)):
+        t += step
+        for dev, soc in socs.items():
+            est.observe(dev, bank_rd(dev, t, soc, cur, cell), CAP, now=t)
+    return t
+
+
+def test_start_ignores_a_bms_far_from_the_other_modules():
+    """Daly 1 cu BMS 14 %, celelalte 54 / 65 %, toate la 3,275 V: nu mai pornește de la 14 %."""
+    est = SocEstimator()
+    t = T0
+    for dev, soc in (("d2", 54.0), ("d3", 65.0)):
+        est.observe(dev, bank_rd(dev, t, soc, -0.5, 3.275), CAP, now=t)
+    est.observe("d1", bank_rd("d1", t + 2, 14.0, -0.5, 3.275), CAP, now=t + 2)
+    i1 = est.info("d1", CAP, 14.0)
+    assert i1["soc"] == pytest.approx(59.5, abs=0.1) and i1["start_from"] == "module" and not i1["anchored"]
+    assert est.info("d2", CAP, 54.0)["start_from"] == "bms"                    # 54 e la 11 puncte de 65: plauzibil
+
+
+def test_start_waits_for_modules_that_appear_at_startup():
+    """La pornirea serviciului Daly 1 răspunde primul: punctul de plecare se reface când apar celelalte."""
+    est = SocEstimator()
+    t = T0
+    est.observe("d1", bank_rd("d1", t, 14.0, -0.5, 3.275), CAP, now=t)
+    assert est.info("d1", CAP, 14.0)["start_from"] == "bms"                    # singur: BMS-ul lui
+    t = run_bank(est, t, {"d1": 14.0, "d2": 54.0, "d3": 65.0}, 0.0, 3.275, minutes=3)
+    assert est.soc("d1", CAP) == pytest.approx(59.5, abs=0.3) and est.info("d1", CAP, 14)["start_from"] == "module"
+    t = run_bank(est, t, {"d1": 14.0, "d4": 20.0}, 0.0, 3.275, minutes=3)     # după START_WAIT nu se mai schimbă
+    assert est.soc("d1", CAP) == pytest.approx(59.5, abs=0.5)
+
+
+def test_start_from_anchored_modules_and_from_voltage():
+    est = SocEstimator()
+    t = fill(est, "d2", T0, cur=0.5)                                           # d2 ancorat (plin)
+    est.st["d2"]["ah_out"] = CAP * 0.6                                         # acum la 40 %
+    t += 20
+    est.observe("d2", bank_rd("d2", t, 70.0, -0.5, 3.29), CAP, now=t)
+    est.observe("d1", bank_rd("d1", t, 0.0, -0.5, 3.29), CAP, now=t)          # nou, banca aproape în repaus
+    assert est.info("d1", CAP, 0)["start_from"] == "module" and est.soc("d1", CAP) == pytest.approx(40, abs=0.5)
+    solo = SocEstimator()                                                      # singur, BMS 0 % la 3,30 V: tensiunea
+    solo.observe("x", rd(T0, 0.0, -1.0, 3.30), CAP, now=T0)
+    assert solo.info("x", CAP, 0)["start_from"] == "tensiune" and solo.soc("x", CAP) == 50.0
+    from amper.soc_est import volt_soc
+    assert volt_soc(3.15) == pytest.approx(capacity.ocv_soc(3.15), abs=0.1) and volt_soc(3.26) == 25.0
