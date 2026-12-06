@@ -70,6 +70,8 @@ const EN = {
   "Ultimul test ({0}):": "Last test ({0}):",
   "Ultimul test s-a oprit: {0}.": "The last test stopped: {0}.",
   "aproximativ, până la prima încărcare completă": "approximate, until the first full charge",
+  "pornit de la SOC-ul din BMS": "started from the BMS SOC", "pornit de la celelalte module din bancă": "started from the other modules in the bank",
+  "pornit după tensiune": "started from the voltage",
   "{0}: {1} Ah ({2} %)": "{0}: {1} Ah ({2} %)",
   "În curs, de la {0}. Se oprește când o celulă ajunge la {1} V.": "Running since {0}. It stops when a cell reaches {1} V.",
   "SOC afișat": "Displayed SOC",
