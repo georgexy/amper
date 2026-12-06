@@ -943,7 +943,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   `GET /api/capacity` + `learned`, `full_ago`, `test`. UI: `#soc-src` (Bateriile), `socOther`/`socApprox` pe carduri,
   `capRel`/`capTest` în view-capacity.
 
-## SOC fără ancoră: punctul de plecare + constrângerea de paralel (1.1.0-beta.3, în pregătire, cerut 2026-12-06)
+## SOC fără ancoră: punctul de plecare (1.1.0-beta.3, în pregătire, cerut 2026-12-06)
 - Motiv: exportul 05–06.12 (3 × Daly 105 Ah în paralel, BLE, toate neancorate): la 06:00 media celulelor
   3,255/3,261/3,258 V, |I| < 2 A, SOC BMS 0/38/56 %, SOC Amper 20/30/29 % (Daly 1 moștenea decalajul BMS-ului).
   Numărarea Ah era corectă (29,0/25,7/22,9 Ah peste noapte). Capacitățile învățate 91,8 m / 76,1 r / 69,8 m Ah.
@@ -956,18 +956,18 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   `START_WAIT` 120 s: un modul care apare abia acum (pornirea serviciului) reface plecarea (deplasare a lui `ah_out`).
   `start_from` (bms | module | tensiune; None pentru stările vechi) în `soc_info` (doar neancorat) și salvat.
   app.js: `socApprox` → `data-tip` (`socApproxText`, `SOC_START`), atingerea lui „~” = toast (nu deschide cardul).
-- `soc_est._bank` (după fiecare `observe`): banca = modulele citite în ultimele `GAP_S`, ≥ 2, tensiuni în 0,05 V,
-  fiecare |I| < `REST_BANK_C` 2 % C; repausul (`self.rest`: since, members, done) ținut `REST_BANK_S` 30 min → O
-  corecție pe perioadă, doar dacă toate au media celulelor în `FLAT` 3,24–3,34 V: mediana SOC-ului Amper; neancorate
-  la > `BAND` → `PULL` ½ din ieșire (ah_out), `pulled` {at, from, to, bank}; ancorate nemutate, > `DRIFT` 20 → `drift`
-  (în `soc_info`, deci în snapshot/exportul de diagnostic). Plinul și corecția de jos neatinse.
+- Constrângerea de paralel (`_bank`: banca în repaus 30 min, |I| < 2 % C, tensiunile în 0,05 V → modulele neancorate
+  trase spre mediana băncii) a fost făcută și SCOASĂ în aceeași zi (cerut 2026-12-06, „să nu complicăm”, calcul valabil
+  pe orice instalație): pe exportul real nu pornea niciodată (Daly dă tensiunea pachetului din 0,1 în 0,1 V, citirile
+  BLE pe rând → ΔV ≤ 0,05 V doar 35 % din timp). Nu o pune la loc fără cerere.
 - Ancorele șterse de schimbarea regulii „plin”: `RULE` și salvarea lui au apărut în 8a7286f (02.12) → 1.0.0-beta.31 /
   1.0.0 (03.12). La prima pornire cu ele, ORICE stare salvată fără `rule` → `anchored` False, `full_ts` None (toate
   modulele care aveau stare). De atunci un modul se ancorează doar cu coada încărcării (`capacity.Tail`). Din 1.1.0-beta.3 o actualizare nu mai
   șterge ancorele.
 - Teste: `tests/test_soc_est.py` (14 % față de 54/65 la 3,275 V; module apărute la pornire; din ancorate și din
-  tensiune; 20/30/29 neschimbate; 0/38/56 → 11,5/38/54,5 o dată pe repaus; ancorat nemutat + drift; fără corecție
-  în sarcină, la tensiuni diferite, sub zona plată). NEVERIFICAT pe datele reale (exportul utilizatorului).
+  tensiune); `tests/test_full_tail.py::test_anchor_survives_an_update`. Verificat pe exportul 05–06.12: Daly 1 (BMS 14 %)
+  pornește de la 59 % („module”). Limită: „aceeași bancă” = tensiunea pachetului ± 0,05 V, iar la Daly (0,1 V) asta
+  ține doar ~35 % din timp → la pornire vecinii pot lipsi și modulul pleacă din BMS-ul lui.
 
 ## Bateriile → „Setări și rapoarte”; prognoza pornită/oprită, alerte generator separate (1.0.0-beta.28, cerut 2026-11-23)
 - `view-batmore` (rândul `#bm-row` sub module) conține `#fc-row`, `#rep-row`, `#cap-row`, `#ch-row`; „înapoi” din

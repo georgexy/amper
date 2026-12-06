@@ -199,7 +199,7 @@ def test_relative_capacity_from_nights(tmp_path, monkeypatch):
     assert learned["b"]["cap"] == pytest.approx(95 * 0.8, abs=0.5)
 
 
-# ---------------- punctul de plecare fără ancoră + constrângerea de paralel (cerute 2026-12-06) ----------------
+# ---------------- punctul de plecare fără ancoră (cerut 2026-12-06) ----------------
 # Banca din exportul 05–06.12: 3 × Daly 105 Ah în paralel, toate neancorate, aceeași tensiune.
 def bank_rd(dev, t, soc, cur, cell):
     r = rd(t, soc, cur, cell)
@@ -253,72 +253,3 @@ def test_start_from_anchored_modules_and_from_voltage():
     assert solo.info("x", CAP, 0)["start_from"] == "tensiune" and solo.soc("x", CAP) == 50.0
     from amper.soc_est import volt_soc
     assert volt_soc(3.15) == pytest.approx(capacity.ocv_soc(3.15), abs=0.1) and volt_soc(3.26) == 25.0
-
-
-def put(est, dev, soc, anchored=False):
-    est.st[dev].update(ah_out=CAP * (1 - soc / 100), anchored=anchored)
-
-
-def test_bank_in_band_is_left_alone():
-    """Repaus 30 min cu 3 module neancorate la 20 / 30 / 29 %: sunt în bandă, nu se schimbă."""
-    est = SocEstimator()
-    t = run_bank(est, T0, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, -0.3, 3.258, minutes=1)
-    for dev, soc in (("d1", 20), ("d2", 30), ("d3", 29)):
-        put(est, dev, soc)
-    t = run_bank(est, t, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, -0.3, 3.258, minutes=35)
-    assert [round(est.soc(d, CAP)) for d in ("d1", "d2", "d3")] == [20, 30, 29]
-    assert all(est.info(d, CAP, 0)["pulled"] is None for d in ("d1", "d2", "d3"))
-
-
-def test_bank_pulls_unanchored_modules_toward_the_band():
-    """0 / 38 / 56 % la aceeași tensiune: după 30 min de repaus se apropie (jumătate din cât ies din bandă), apoi
-    încă o dată doar după o nouă perioadă de repaus."""
-    est = SocEstimator()
-    t = run_bank(est, T0, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, 0.0, 3.258, minutes=1)
-    for dev, soc in (("d1", 0), ("d2", 38), ("d3", 56)):
-        put(est, dev, soc)
-    t = run_bank(est, t, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, 0.0, 3.258, minutes=25)
-    assert est.soc("d1", CAP) == pytest.approx(0, abs=0.2)                     # încă nu 30 min
-    t = run_bank(est, t, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, 0.0, 3.258, minutes=10)
-    s1, s2, s3 = (est.soc(d, CAP) for d in ("d1", "d2", "d3"))
-    assert s1 == pytest.approx(11.5, abs=0.3) and s3 == pytest.approx(54.5, abs=0.3) and s2 == pytest.approx(38, abs=0.2)
-    assert est.info("d1", CAP, 0)["pulled"]["to"] == pytest.approx(11.5, abs=0.3)
-    t = run_bank(est, t, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, 0.0, 3.258, minutes=40)
-    assert est.soc("d1", CAP) == pytest.approx(11.5, abs=0.3)                  # aceeași perioadă: o singură dată
-    t = run_bank(est, t, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, -8.0, 3.24, minutes=1)   # sarcină: repausul se rupe
-    t = run_bank(est, t, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, 0.0, 3.258, minutes=31)
-    assert est.soc("d1", CAP) > 15                                             # a doua perioadă: încă un pas
-
-
-def test_bank_never_moves_an_anchored_module_but_notes_drift():
-    est = SocEstimator()
-    t = run_bank(est, T0, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, -0.3, 3.30, minutes=1)
-    put(est, "d1", 90, anchored=True)
-    put(est, "d2", 40)
-    put(est, "d3", 45)
-    t = run_bank(est, t, {"d1": 0.0, "d2": 38.0, "d3": 56.0}, -0.3, 3.30, minutes=31)
-    assert est.soc("d1", CAP) == pytest.approx(90, abs=0.2) and est.st["d1"]["anchored"]
-    assert est.info("d1", CAP, 0)["drift"]["soc"] == pytest.approx(90, abs=0.3)
-    assert est.soc("d2", CAP) == pytest.approx(40, abs=0.2)                    # 40 și 45: în bandă față de 45
-
-
-def test_bank_constraint_needs_rest_same_voltage_and_the_flat_zone():
-    for cur, cells, minutes in ((-5.0, (3.258, 3.258), 35),                   # curent 5 A > 2 % C
-                                (-0.3, (3.258, 3.33), 35),                     # tensiuni la ~1,1 V una de alta
-                                (-0.3, (3.20, 3.20), 35)):                     # sub zona plată
-        est = SocEstimator()
-        t = T0
-        for _ in range(3):
-            t += 20
-            est.observe("d1", bank_rd("d1", t, 0.0, cur, cells[0]), CAP, now=t)
-            est.observe("d2", bank_rd("d2", t, 50.0, cur, cells[1]), CAP, now=t)
-        put(est, "d1", 0)
-        put(est, "d2", 50)
-        before = est.soc("d1", CAP)
-        for _ in range(int(minutes * 3)):
-            t += 20
-            est.observe("d1", bank_rd("d1", t, 0.0, cur, cells[0]), CAP, now=t)
-            est.observe("d2", bank_rd("d2", t, 50.0, cur, cells[1]), CAP, now=t)
-        assert est.info("d1", CAP, 0)["pulled"] is None, (cur, cells)
-        if cur == -0.3 and cells[0] == cells[1] == 3.258:
-            assert est.soc("d1", CAP) == before

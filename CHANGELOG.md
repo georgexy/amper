@@ -7,9 +7,6 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
   la SOC-ul din BMS. Dacă alte module din aceeași bancă au avut încărcarea completă, pornește de la ele; dacă SOC-ul
   din BMS e departe de al celorlalte module la aceeași tensiune, pornește de la al lor; altfel după tensiune.
   Atingerea lui „~” spune de unde a pornit.
-- Modulele în paralel stau la aceeași tensiune: după 30 de minute de repaus al băncii, în zona plată, un modul fără
-  încărcare completă care e cu mult peste sau sub celelalte (peste 15 puncte) se apropie de ele, câte puțin. Modulele
-  care au avut încărcarea completă nu se mută.
 - O actualizare nu mai șterge „încărcarea completă” ținută minte de Amper pentru fiecare modul (la 1.0.0 se ștersese,
   așa că modulele au rămas cu „~” până la următoarea încărcare completă).
 
