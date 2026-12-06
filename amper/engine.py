@@ -291,7 +291,10 @@ class Engine:
                     d["capacity_ah"] = cap
                     r["remaining_ah"] = round(float(cap) * info["soc"] / 100, 1)
         uptime = mono - self.started_mono if mono is not None else now - self.started
-        return dict(ts=now, started=self.started, uptime=uptime, devices=devs, bank=self._bank(devs),
+        bank = self._bank(devs)
+        if bank:
+            bank["charge_voltage"] = self.charge_voltage()     # bulk, V (None = necunoscut); cerut 2026-12-06
+        return dict(ts=now, started=self.started, uptime=uptime, devices=devs, bank=bank,
                     soc_source=self.soc_source,
                     alerts=self.alerts.active_list(), notifications=self.notifier.enabled,
                     app_version=self.app_version() if self.app_version else None)

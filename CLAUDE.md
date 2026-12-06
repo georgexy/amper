@@ -371,9 +371,34 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   pagină goală; `sw.js` o afișa și o salva în cache. Acum răspunsurile !ok nu se afișează/salvează (v16).
 - `amper/remote.py` (în amper-update, root; API `/remote`, `/remote/login`, `/remote/funnel`): `tailscale up
   --hostname=amper` și `tailscale funnel --bg --https=443 http://127.0.0.1:<port>`, rulate în fundal; linkurile
-  de logare/aprobare (orice `https://login.tailscale.com/...`) apar în aplicație. Oprit = `funnel reset` + `serve`.
+  de logare/aprobare (orice `https://login.tailscale.com/...`) apar în aplicație. Oprit = `funnel --https=443 off` +
+  `serve` (din 1.1.0-beta.4; înainte `funnel reset`, care ștergea și porturile altor aplicații).
   Web: `/api/remote*` (funnel cere `app_password`), actualizează `webpush.subject` cu adresa Tailscale.
   install.sh instalează mereu pachetul Tailscale (fără logare). NEVERIFICAT pe un cont Tailscale nou.
+
+## Alte aplicații pe același Pi — Querencia (1.1.0-beta.4, în pregătire, cerut 2026-12-06)
+- Querencia (proiect separat al utilizatorului: asistentul casei, ușa beciului, AC pe surplus) poate sta pe același Pi.
+  Lista cererilor ei către Amper e în sesiunea Querencia (`docs/amper-de-adaptat.md` acolo); făcute aici: 3, 4, 5, 6, 10.
+  Deja făcute înainte: 1 (by-path, 1.1.0-beta.2), 2 (căutare doar la cerere + „Nu atinge”; portul ușii se marchează de
+  utilizator după ce e legată). Rămâne: două CH340 fără serie sunt identice → adaptorul Seplos rămâne mereu în aceeași mufă.
+- REGULĂ: Amper atinge doar serve/funnel-ul lui (443). `remote.funnel(False)` = `tailscale funnel --https=443 off` +
+  `serve --bg --https=443` (NU `funnel reset`); `funnel_on()` citește doar cheile `<nume>:443` din `AllowFunnel`.
+  NEVERIFICAT pe Pi (Tailscale 1.104): sintaxa `funnel --https=443 off` și că 8443 rămâne după oprire.
+- Clona (`backup.sh`): `--exclude-from` din `/etc/amper/backup-exclude.d/*.conf` (`AMPER_BACKUP_EXCLUDE_DIR`), doar
+  rândurile care încep cu „/” (căi absolute, `*` permis). Amper nu știe numele Querencia: fișierul îl pune Querencia
+  (`querencia.conf`: /opt/querencia*, /etc/querencia, /var/lib/querencia*, /var/log/querencia,
+  /etc/systemd/system/querencia*, /etc/systemd/system/*.wants/querencia* — unitățile excluse, cerut). Utilizatorul
+  Linux `querencia` rămâne în clonă (inofensiv). Testat cu rsync pe căi false, nu pe Pi.
+- `/api/live` (fără parolă doar de pe 127.0.0.1): `api_version` (`web.LIVE_API_VERSION` = 1) și `bank.charge_voltage`
+  (= `Engine.charge_voltage()`, bulk V sau null; doar când `bank` nu e gol). CONTRACT: câmpurile din `web.LIVE_FIELDS`
+  (bank: soc, current, voltage, power, charge_voltage; inverter.reading: pv_power, load_power, battery_power,
+  battery_voltage, status; pe fiecare dispozitiv: stale, connected) NU se redenumesc/scot fără a crește
+  `LIVE_API_VERSION` și fără anunț (`tests/test_live_api.py`). `bank.soc` = SOC-ul ales (`soc_source`, implicit Amper).
+- PORTURI REZERVATE pentru Querencia pe același Pi (Amper nu le folosește): 8100 (web), 127.0.0.1:8102 (actualizările
+  Querencia, propus), 8443 (Funnel). Amper: 8080, 127.0.0.1:8091 (amper-wifi), 127.0.0.1:8092 (amper-update), 80 (doar
+  cât e pornit hotspotul), 443 (Tailscale serve/Funnel).
+- NEFĂCUTE (de discutat): 7 cod de legătură „doar citire”, 8 anunț mDNS `_amper._tcp`, 9 instalarea Querencia pe un Pi
+  cu Amper (fără buton în Amper).
 
 ## Lucru pe Pi
 - Datele de acces la Pi-ul autorului (utilizator, IP-uri, Tailscale): în `LOCAL.md`.

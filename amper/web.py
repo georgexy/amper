@@ -47,6 +47,11 @@ def _json(data, status=200):
 
 
 # Istoric: doar coloanele desenate în grafice, valorile rotunjite, rânduri ca liste (cheile o singură dată)
+LIVE_API_VERSION = 1
+# câmpurile din /api/live pe care se bazează alte aplicații (verificate în tests/test_live_api.py)
+LIVE_FIELDS = {"bank": ("soc", "current", "voltage", "power", "charge_voltage"),
+               "inverter": ("pv_power", "load_power", "battery_power", "battery_voltage", "status"),
+               "device": ("stale", "connected")}
 HIST_COLS = {"pack": ("soc", "soc_amper", "current"), "inverter": ("pv_power", "load_power", "ac_in_power")}
 
 
@@ -247,7 +252,9 @@ def make_app(engine) -> web.Application:
         return _json({"ok": True, "version": __version__})
 
     async def live(request):
-        return _json(engine.snapshot())
+        # `api_version` = versiunea formatului, pentru aplicațiile care citesc /api/live (ex. Querencia pe același
+        # Pi); câmpurile din LIVE_FIELDS nu se redenumesc fără a crește versiunea (cerut 2026-12-06)
+        return _json({**engine.snapshot(), "api_version": LIVE_API_VERSION})
 
     async def info(request):
         from .usbports import is_port as usb_is_port, label as usb_label

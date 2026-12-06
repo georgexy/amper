@@ -59,7 +59,8 @@ class Remote:
             cfg = json.loads(self.run("tailscale", "funnel", "status", "--json").stdout or "{}")
         except (ValueError, OSError, subprocess.SubprocessError):
             return False
-        return any(bool(v) for v in (cfg.get("AllowFunnel") or {}).values())
+        # doar Funnel-ul lui Amper (443); alte aplicații de pe Pi pot avea Funnel pe 8443 / 10000
+        return any(bool(v) and str(k).endswith(":443") for k, v in (cfg.get("AllowFunnel") or {}).items())
 
     # ---------- comenzi care pot aștepta o aprobare în browser ----------
     def _background(self, kind: str, args: tuple, done_msg: str, wait_url: float = 20) -> dict:
@@ -107,9 +108,10 @@ class Remote:
         if on:
             return self._background("funnel", ("tailscale", "funnel", "--bg", "--https=443", f"http://127.0.0.1:{self.port}"),
                                     "Accesul de oriunde e pornit.")
-        # oprit: rămâne adresa https doar pentru aparatele din contul Tailscale (ca înainte)
+        # oprit: rămâne adresa https doar pentru aparatele din contul Tailscale (ca înainte). Doar portul 443:
+        # `funnel reset` ar fi șters și serve/funnel-ul altor aplicații (ex. Funnel pe 8443), cerut 2026-12-06
         try:
-            self.run("tailscale", "funnel", "reset")
+            self.run("tailscale", "funnel", "--https=443", "off")
             r = self.run("tailscale", "serve", "--bg", "--https=443", f"http://127.0.0.1:{self.port}")
         except (OSError, subprocess.SubprocessError) as e:
             self.job = {"state": "failed", "kind": "funnel-off", "message": f"Serverul nu răspunde: {e}"}
