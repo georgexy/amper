@@ -88,7 +88,8 @@ def test_funnel_on_waits_for_approval_then_off_goes_back_to_serve():
         time.sleep(0.02)
     assert r.job["state"] == "ok" and r.status()["funnel"]
     r.funnel(False)
-    assert ("tailscale", "funnel", "reset") in ts.calls
+    assert ("tailscale", "funnel", "--https=443", "off") in ts.calls
+    assert not any(c[1:3] == ("funnel", "reset") for c in ts.calls)
     assert ("tailscale", "serve", "--bg", "--https=443", "http://127.0.0.1:8080") in ts.calls
 
 
@@ -164,3 +165,20 @@ def test_slow_tailscale_does_not_block_status():
     st = r.status()
     assert st["installed"] and st["state"] == "NoState" and st["funnel"] is False
     assert r.funnel(False)["state"] == "failed"
+
+
+def test_funnel_of_another_port_is_not_ours():
+    """Altă aplicație de pe Pi (ex. Funnel pe 8443) nu face „accesul de oriunde” al lui Amper să pară pornit."""
+    ts = FakeTS(state="Running", name="amper.tail123.ts.net.")
+    r = remote(ts)
+    orig = ts.run
+    def run(*a):
+        if a[1:4] == ("funnel", "status", "--json"):
+            ts.calls.append(a)
+            return SimpleNamespace(stdout=json.dumps({"AllowFunnel": {"amper.tail123.ts.net:8443": True}}), returncode=0)
+        return orig(*a)
+    r.run = run
+    assert not r.funnel_on()
+    ts.funnel = True
+    r.run = orig
+    assert r.funnel_on()

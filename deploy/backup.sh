@@ -33,6 +33,10 @@ UPLOAD_TRIES="${AMPER_BACKUP_TRIES:-3}"   # încercări pentru încărcarea în 
 UPLOAD_WAIT="${AMPER_BACKUP_RETRY_WAIT:-300}"
 WORK=/var/tmp/amper-backup
 LOGDIR="${AMPER_LOG_DIR:-/var/log/amper}"
+# Alte aplicații de pe Pi (ex. Querencia) își scot căile din clonă cu un fișier <aplicație>.conf într-un loc neutru
+# (nu în /etc/amper, ca proiectele să rămână separate): o cale absolută pe rând, cu * permis (ex. /opt/querencia*,
+# /etc/systemd/system/querencia*); restul rândurilor sunt ignorate.
+EXCLUDE_DIR="${AMPER_BACKUP_EXCLUDE_DIR:-/etc/backup-exclude.d}"
 LOGF="$LOGDIR/backup.log"
 LOG_KEEP=2000                # rânduri păstrate în backup.log
 DAY="$(date +%Y-%m-%d)"
@@ -148,8 +152,11 @@ backup_clona() (                # subshell: curățenia (trap EXIT) rămâne loc
   mkdir -p "$mnt/boot/firmware"
   run "clona: montarea partiției de pornire" mount "${loop}p1" "$mnt/boot/firmware" || exit 1
 
+  # căile scoase de alte aplicații (doar rânduri care încep cu „/”, deci fără reguli „+ ” de includere)
+  cat "$EXCLUDE_DIR"/*.conf 2>/dev/null | sed 's/[[:space:]]*$//' | grep '^/' > "$WORK/exclude.txt" || true
+  [ -s "$WORK/exclude.txt" ] && log "clona: fără căile din $EXCLUDE_DIR: $(tr '\n' ' ' < "$WORK/exclude.txt")"
   copy_root() {
-    rsync -aHAXx --numeric-ids \
+    rsync -aHAXx --numeric-ids --exclude-from="$WORK/exclude.txt" \
       --exclude='/proc/*' --exclude='/sys/*' --exclude='/dev/*' --exclude='/run/*' --exclude='/tmp/*' \
       --exclude='/mnt/*' --exclude='/media/*' --exclude='/var/tmp/*' --exclude='/lost+found' \
       --exclude='/var/cache/apt/archives/*.deb' --exclude='/var/swap' \
