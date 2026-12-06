@@ -315,6 +315,10 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - Aplicația de coduri Pro (`site/coduri`) nu cere nimic de la GitHub (semnează local, WebCrypto); `pro-code.yml`
   merge și pe repo privat. Adresa nouă …/amper-releases/coduri/; localStorage e pe originea georgexy.github.io, dar
   aplicația pusă pe ecranul iPhone-ului are adresa veche → se pune din nou pe ecran și se lipește din nou cheia.
+- 1.1.0 stabilă (= 1.1.0-beta.4) publicată 2026-12-06 ca URGENTĂ (cerut „publică urgent”), dublu (amper + amper-releases):
+  Pi-urile pe 1.0.0 (caută în georgexy/amper) o instalează singure și trec pe amper-releases. Trecerea pe privat doar
+  după ce cunoscuții au 1.1.0; site-ul vechi georgexy.github.io/amper se oprește la privat (Pages gratuit doar public);
+  imaginea (`ubuntu-24.04-arm`) de verificat la prima rulare pe privat.
 - Pașii rămași (în ordine): (1) utilizatorul instalează 1.1.0-beta.2 pe Pi și verifică (Setări → Actualizări →
   „Caută actualizări” găsește versiunile din amper-releases); (2) Pi-urile cunoscuților (canal stabil, caută în
   georgexy/amper) trec doar instalând o versiune STABILĂ care conține mutarea → o stabilă (1.1.0) publicată dublu

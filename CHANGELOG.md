@@ -2,7 +2,7 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
-## 1.1.0 — în pregătire
+## 1.1.0 — 2026-12-06
 Versiune stabilă (aceeași cu 1.1.0-beta.4, testată pe instalația de referință).
 - Versiunile noi vin dintr-un loc nou. Pi-ul trece singur acolo după această actualizare, fără nicio setare de schimbat.
   Fără ea, Pi-ul nu va mai găsi versiunile următoare.
