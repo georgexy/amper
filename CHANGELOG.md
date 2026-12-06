@@ -2,6 +2,20 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.1.0 — în pregătire
+Versiune stabilă (aceeași cu 1.1.0-beta.4, testată pe instalația de referință).
+- Versiunile noi vin dintr-un loc nou. Pi-ul trece singur acolo după această actualizare, fără nicio setare de schimbat.
+  Fără ea, Pi-ul nu va mai găsi versiunile următoare.
+- Amper caută BMS-uri și invertoare doar când îi ceri: în ghidul de configurare și la Setări → „Adaugă dispozitiv”.
+  Un dispozitiv adăugat rămâne legat de portul sau modulul Bluetooth al lui; „Nu atinge” la porturile USB pe care
+  Amper nu trebuie să le deschidă (de ex. un Arduino).
+- Dispozitivele pe cablu sunt legate de mufa USB („portul USB 1.4 · CH340”), nu de numele adaptorului. Un adaptor
+  mutat în altă mufă se regăsește cu „Caută din nou”, fără să pierzi istoricul sau setările.
+- SOC-ul calculat de Amper pornește mai bine la modulele fără o încărcare completă („~”), iar o actualizare nu mai
+  șterge încărcarea completă ținută minte.
+- Puterea luată acum din rețea, pe fiecare temă.
+- Amper poate sta pe același Pi cu alte aplicații fără să le strice accesul de oriunde sau copia de siguranță.
+
 ## 1.1.0-beta.4 — 2026-12-06
 - Oprirea „accesului de oriunde” nu mai șterge și adresele publice ale altor aplicații de pe Pi; starea „pornit/oprit”
   se referă doar la Amper.
