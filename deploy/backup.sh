@@ -33,9 +33,10 @@ UPLOAD_TRIES="${AMPER_BACKUP_TRIES:-3}"   # încercări pentru încărcarea în 
 UPLOAD_WAIT="${AMPER_BACKUP_RETRY_WAIT:-300}"
 WORK=/var/tmp/amper-backup
 LOGDIR="${AMPER_LOG_DIR:-/var/log/amper}"
-# Alte aplicații de pe Pi (ex. Querencia) își scot căile din clonă cu un fișier <aplicație>.conf aici: o cale absolută
-# pe rând, cu * permis (ex. /opt/querencia*, /etc/systemd/system/querencia*); restul rândurilor sunt ignorate.
-EXCLUDE_DIR="${AMPER_BACKUP_EXCLUDE_DIR:-/etc/amper/backup-exclude.d}"
+# Alte aplicații de pe Pi (ex. Querencia) își scot căile din clonă cu un fișier <aplicație>.conf într-un loc neutru
+# (nu în /etc/amper, ca proiectele să rămână separate): o cale absolută pe rând, cu * permis (ex. /opt/querencia*,
+# /etc/systemd/system/querencia*); restul rândurilor sunt ignorate.
+EXCLUDE_DIR="${AMPER_BACKUP_EXCLUDE_DIR:-/etc/backup-exclude.d}"
 LOGF="$LOGDIR/backup.log"
 LOG_KEEP=2000                # rânduri păstrate în backup.log
 DAY="$(date +%Y-%m-%d)"

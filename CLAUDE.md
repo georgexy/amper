@@ -384,9 +384,9 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - REGULĂ: Amper atinge doar serve/funnel-ul lui (443). `remote.funnel(False)` = `tailscale funnel --https=443 off` +
   `serve --bg --https=443` (NU `funnel reset`); `funnel_on()` citește doar cheile `<nume>:443` din `AllowFunnel`.
   NEVERIFICAT pe Pi (Tailscale 1.104): sintaxa `funnel --https=443 off` și că 8443 rămâne după oprire.
-- Clona (`backup.sh`): `--exclude-from` din `/etc/amper/backup-exclude.d/*.conf` (`AMPER_BACKUP_EXCLUDE_DIR`), doar
-  rândurile care încep cu „/” (căi absolute, `*` permis). Amper nu știe numele Querencia: fișierul îl pune Querencia
-  (`querencia.conf`: /opt/querencia*, /etc/querencia, /var/lib/querencia*, /var/log/querencia,
+- Clona (`backup.sh`): `--exclude-from` din `/etc/backup-exclude.d/*.conf` (`AMPER_BACKUP_EXCLUDE_DIR`; loc NEUTRU,
+  nu /etc/amper: Querencia nu scrie nimic în /etc/amper, regulă comună), doar rândurile care încep cu „/” (căi absolute,
+  `*` permis). Amper nu știe numele Querencia: fișierul îl pune Querencia (`querencia.conf`: /opt/querencia*, /etc/querencia, /var/lib/querencia*, /var/log/querencia,
   /etc/systemd/system/querencia*, /etc/systemd/system/*.wants/querencia* — unitățile excluse, cerut). Utilizatorul
   Linux `querencia` rămâne în clonă (inofensiv). Testat cu rsync pe căi false, nu pe Pi.
 - `/api/live` (fără parolă doar de pe 127.0.0.1): `api_version` (`web.LIVE_API_VERSION` = 1) și `bank.charge_voltage`
