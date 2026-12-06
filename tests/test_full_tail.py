@@ -170,16 +170,13 @@ def test_bulk_is_read_from_the_growatt(monkeypatch):
     assert eng.charge_voltage() == 54.4
 
 
-def test_old_anchor_is_not_trusted_after_the_update(tmp_path):
+def test_anchor_survives_an_update(tmp_path):
     import json
     from amper.soc_est import META
     db = Database(str(tmp_path / "a.db"))
-    db.set_meta(META, json.dumps({"s1": dict(ah_out=5.0, anchored=True, full_ts=T0, gap=False)}))   # regula veche
+    db.set_meta(META, json.dumps({"s1": dict(ah_out=5.0, anchored=True, full_ts=T0, gap=False)}))   # fără „rule”
     est = SocEstimator(db)
-    assert est.st["s1"]["anchored"] is False and est.st["s1"]["full_ts"] is None
-    est.save(force=True)
-    assert SocEstimator(db).st["s1"]["anchored"] is False                     # rămâne neancorat până la plin
-    est.st["s1"].update(anchored=True, full_ts=T0 + 1)                        # plin cu regula nouă
+    assert est.st["s1"]["anchored"] is True and est.st["s1"]["full_ts"] == T0 and est.st["s1"]["ah_out"] == 5.0
     est.save(force=True)
     assert SocEstimator(db).st["s1"]["anchored"] is True
 

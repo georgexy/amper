@@ -78,9 +78,9 @@ class SocEstimator:
         if db is not None:
             try:
                 for dev, s in json.loads(db.get_meta(META) or "{}").items():
+                    # ancora rămâne și după o actualizare (și după o schimbare a regulii „plin”); `rule` se mai
+                    # salvează doar pentru versiunile vechi, la o revenire
                     self.st[dev] = {**s, "hist": [], "last_ts": None}
-                    if s.get("rule") != RULE:     # ancorat după regula veche (celula ≥ 3,44 V): nu mai e sigur
-                        self.st[dev].update(anchored=False, full_ts=None)
             except ValueError:
                 pass
 

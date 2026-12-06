@@ -10,6 +10,8 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 - Modulele în paralel stau la aceeași tensiune: după 30 de minute de repaus al băncii, în zona plată, un modul fără
   încărcare completă care e cu mult peste sau sub celelalte (peste 15 puncte) se apropie de ele, câte puțin. Modulele
   care au avut încărcarea completă nu se mută.
+- O actualizare nu mai șterge „încărcarea completă” ținută minte de Amper pentru fiecare modul (la 1.0.0 se ștersese,
+  așa că modulele au rămas cu „~” până la următoarea încărcare completă).
 
 ## 1.1.0-beta.2 — 2026-12-05
 - Versiunile noi vin dintr-un loc nou (georgexy/amper-releases). Pi-ul trece singur acolo după această actualizare,

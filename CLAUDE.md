@@ -827,6 +827,8 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - Bulk: `Engine.read_bulk()` (maintenance_loop, la oră; Growatt `read_holding([35])` × 0,1, un bloc) → meta
   `charge_voltage`; `Engine.charge_voltage()` = config `soc_est.bulk_v` sau cea citită; `pack_info()[...]["bulk_v"]`.
 - Migrare: `soc_est` salvează `rule`; starea fără `rule` = `capacity.RULE` → `anchored` False, `full_ts` None („~”).
+  SCOS în 1.1.0-beta.3 (cerut 2026-12-06): ancora rămâne după orice actualizare; `rule` se salvează doar pentru revenirea
+  la versiuni vechi.
   `capacity.scan`: meta `capacity_rule` ≠ `RULE` → `clear_capacity()` (și „test”: și el pornea de la plinul vechi) +
   `capacity_scan` = 0 → refăcute din tot istoricul. `forecast_bank`: SOC Amper doar cu `anchored`, altfel BMS.
 - Teste: `tests/test_full_tail.py` (20 A cu celula 3,45 V nu e plin; 1 A la 52,6 V nu; 0,5 A la 55,3 V 10 min da;
@@ -961,7 +963,8 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   (în `soc_info`, deci în snapshot/exportul de diagnostic). Plinul și corecția de jos neatinse.
 - Ancorele șterse de schimbarea regulii „plin”: `RULE` și salvarea lui au apărut în 8a7286f (02.12) → 1.0.0-beta.31 /
   1.0.0 (03.12). La prima pornire cu ele, ORICE stare salvată fără `rule` → `anchored` False, `full_ts` None (toate
-  modulele care aveau stare). De atunci un modul se ancorează doar cu coada încărcării (`capacity.Tail`).
+  modulele care aveau stare). De atunci un modul se ancorează doar cu coada încărcării (`capacity.Tail`). Din 1.1.0-beta.3 o actualizare nu mai
+  șterge ancorele.
 - Teste: `tests/test_soc_est.py` (14 % față de 54/65 la 3,275 V; module apărute la pornire; din ancorate și din
   tensiune; 20/30/29 neschimbate; 0/38/56 → 11,5/38/54,5 o dată pe repaus; ancorat nemutat + drift; fără corecție
   în sarcină, la tensiuni diferite, sub zona plată). NEVERIFICAT pe datele reale (exportul utilizatorului).
