@@ -2,7 +2,7 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
-## 1.1.0-beta.4 — în pregătire
+## 1.1.0-beta.4 — 2026-12-06
 - Oprirea „accesului de oriunde” nu mai șterge și adresele publice ale altor aplicații de pe Pi; starea „pornit/oprit”
   se referă doar la Amper.
 - Copia de siguranță (clona săptămânală) poate lăsa deoparte fișierele altor aplicații de pe Pi, dacă acestea cer asta.

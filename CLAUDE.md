@@ -376,7 +376,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   Web: `/api/remote*` (funnel cere `app_password`), actualizează `webpush.subject` cu adresa Tailscale.
   install.sh instalează mereu pachetul Tailscale (fără logare). NEVERIFICAT pe un cont Tailscale nou.
 
-## Alte aplicații pe același Pi — Querencia (1.1.0-beta.4, în pregătire, cerut 2026-12-06)
+## Alte aplicații pe același Pi — Querencia (1.1.0-beta.4, publicată 2026-12-06, cerut 2026-12-06)
 - Querencia (proiect separat al utilizatorului: asistentul casei, ușa beciului, AC pe surplus) poate sta pe același Pi.
   Lista cererilor ei către Amper e în sesiunea Querencia (`docs/amper-de-adaptat.md` acolo); făcute aici: 3, 4, 5, 6, 10.
   Deja făcute înainte: 1 (by-path, 1.1.0-beta.2), 2 (căutare doar la cerere + „Nu atinge”; portul ușii se marchează de
