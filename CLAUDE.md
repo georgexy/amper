@@ -943,7 +943,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   `GET /api/capacity` + `learned`, `full_ago`, `test`. UI: `#soc-src` (Bateriile), `socOther`/`socApprox` pe carduri,
   `capRel`/`capTest` în view-capacity.
 
-## SOC fără ancoră: punctul de plecare (1.1.0-beta.3, în pregătire, cerut 2026-12-06)
+## SOC fără ancoră: punctul de plecare (1.1.0-beta.3, publicată 2026-12-06)
 - Motiv: exportul 05–06.12 (3 × Daly 105 Ah în paralel, BLE, toate neancorate): la 06:00 media celulelor
   3,255/3,261/3,258 V, |I| < 2 A, SOC BMS 0/38/56 %, SOC Amper 20/30/29 % (Daly 1 moștenea decalajul BMS-ului).
   Numărarea Ah era corectă (29,0/25,7/22,9 Ah peste noapte). Capacitățile învățate 91,8 m / 76,1 r / 69,8 m Ah.
