@@ -10,8 +10,11 @@ NAMES = {"daly1": "Daly 1", "daly2": "Daly 2", "daly3": "Daly 3"}
 DAY0 = time.mktime((2026, 10, 29, 12, 0, 0, 0, 0, -1))
 
 
-def fill(db, *, d3_zero=0.0, d1_amps=1.9, gap=None, mos_off=None, d2_soc_bias=0.0, nights=2):
-    """Citiri la 30 s: 3 Daly de 105 Ah; Daly 1 dă mai mult curent; Daly 3 pierde curenții mici (`d3_zero`)."""
+def fill(db, *, d3_zero=0.0, d1_amps=1.9, gap=None, mos_off=None, d2_soc_bias=0.0, nights=2, source="bms",
+         amper_bias=None):
+    """Citiri la 30 s: 3 Daly de 105 Ah; Daly 1 dă mai mult curent; Daly 3 pierde curenții mici (`d3_zero`).
+    `source` = SOC-ul ales (aceste teste verifică BMS-ul: „bms”); `amper_bias` = SOC-ul Amper = cel din BMS + atât."""
+    db.set_meta("soc_source", source)
     socs = {"daly1": 80.0, "daly2": 80.0 + d2_soc_bias, "daly3": 80.0}
     amps = {"daly1": d1_amps, "daly2": 1.3, "daly3": 1.5}
     t, end = DAY0 - (nights - 1) * 86400, DAY0 + 86400 + 4 * 3600
@@ -30,7 +33,8 @@ def fill(db, *, d3_zero=0.0, d1_amps=1.9, gap=None, mos_off=None, d2_soc_bias=0.
                 cells = [3.26 + (0.02 if c == 5 else 0) for c in range(16)]
                 db.insert_pack(PackReading(device_id=d, ts=t, voltage=52.2, current=shown, soc=round(socs[d], 1),
                                            remaining_ah=socs[d] * 1.05, cells=cells, charge_mos=True,
-                                           discharge_mos=not off), ts=t)
+                                           discharge_mos=not off), ts=t,
+                               soc_amper=None if amper_bias is None else round(socs[d] + amper_bias, 1))
         t += 30
         i += 1
 

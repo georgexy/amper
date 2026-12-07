@@ -200,7 +200,9 @@ def evaluate(snapshot: dict, cfg: dict, now: float) -> list[Condition]:
                                  f"{n}: se încarcă la {r['temp_min']:.0f} °C (prea rece pentru LiFePO4)", hold=60))
 
         # --- raportate de BMS: protecții/defecte (critice) și alarme (avertismente) ---
-        info = v.get("soc_info") or {}
+        # cu SOC-ul „Citit din BMS” ales, calculul Amper nu dă alerte (cerut 2026-12-07); cu „Calculat de Amper”,
+        # semnalele BMS-ului despre SOC au fost scoase deja din citire (Engine.snapshot)
+        info = (v.get("soc_info") or {}) if snapshot.get("soc_source", "amper") == "amper" else {}
         if r.get("protections") and not normal_at_full(r, a):
             # „SOC mic” cu SOC-ul BMS-ului dovedit greșit: se spune, cu SOC-ul calculat de Amper
             soc_note = ""

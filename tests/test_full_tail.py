@@ -181,7 +181,9 @@ def test_anchor_survives_an_update(tmp_path):
     assert SocEstimator(db).st["s1"]["anchored"] is True
 
 
-def test_forecast_uses_the_amper_soc_only_after_a_real_full():
+def test_forecast_uses_the_amper_soc_also_before_a_real_full():
+    # cerut 2026-12-07: cu „Calculat de Amper” ales, prognoza folosește SOC-ul Amper (cel de pe ecran), și cel
+    # marcat „~” (fără plin adevărat); înainte, până la plin, pornea din SOC-ul BMS-ului
     from amper.config import DEFAULTS, _merge
     from amper.drivers.simulator import SimWorld
     from amper.engine import Engine
@@ -193,7 +195,7 @@ def test_forecast_uses_the_amper_soc_only_after_a_real_full():
     st = eng.devices["s3"]
     st.mark_ok(st.driver.read())
     st.reading.soc = 40.0                                                     # BMS
-    eng.soc.st["s3"] = dict(ah_out=10.0, anchored=False)                      # Amper 90 %, dar fără plin adevărat
-    assert eng.forecast_bank()["soc"] == pytest.approx(40, abs=0.5)
+    eng.soc.st["s3"] = dict(ah_out=10.0, anchored=False)                      # Amper 90 %, fără plin adevărat
+    assert eng.forecast_bank()["soc"] == pytest.approx(90, abs=0.5)
     eng.soc.st["s3"]["anchored"] = True
     assert eng.forecast_bank()["soc"] == pytest.approx(90, abs=0.5)

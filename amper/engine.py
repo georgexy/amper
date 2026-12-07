@@ -7,6 +7,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from . import soc_est
 from .alerts import AlertManager
 from .db import Database
 from .drivers import DriverError, make_driver
@@ -284,6 +285,14 @@ class Engine:
             info = self.soc.info(k, self._rated(st), r.get("soc"))
             d["soc_info"] = info
             d["soc_bms"] = r.get("soc")
+            if self.soc_source == "amper":
+                # semnalele BMS-ului despre SOC nu mai contează (nici alertă, nici „defect” pe ecran); rămân în
+                # `bms_soc_flags` (cerut 2026-12-07)
+                flags = [x for k in ("protections", "alarms") for x in (r.get(k) or []) if soc_est.is_soc_flag(x)]
+                if flags:
+                    for k in ("protections", "alarms"):
+                        r[k] = [x for x in (r.get(k) or []) if not soc_est.is_soc_flag(x)]
+                    r["bms_soc_flags"] = flags
             if info and self.soc_source == "amper" and info["soc"] is not None:
                 r["soc"] = info["soc"]
                 cap = info["cap"] if info["cap_kind"] in ("measured", "relative") else d.get("capacity_ah")
@@ -480,36 +489,20 @@ class Engine:
         return self.snapshot()["bank"]
 
     def forecast_bank(self) -> dict:
-        """Banca pentru prognoză: SOC-ul calculat de Amper pe fiecare modul, oricare ar fi cel afișat, iar la o
-        nepotrivire BMS–Amper cel mai mic dintre ele; capacitatea reală (învățată) unde există. Pragul prognozei e
-        astfel din energia utilizabilă reală (2026-11-30: cu SOC-ul din BMS, Seplos 2 arăta 9 % și Seplos 3 19 %
-        când banca s-a oprit). Fără estimarea Amper (încă neînvățată), SOC-ul din BMS."""
+        """Banca pentru prognoză: SOC-ul ales („Calculat de Amper” sau „Citit din BMS”, cerut 2026-12-07: prognoza
+        se face cu valoarea bifată), cu capacitatea reală (învățată) unde există."""
         devs = self.snapshot()["devices"]
-        used = []
         for d in devs.values():
             if d["kind"] != "pack" or not d.get("reading"):
                 continue
-            info, bms = d.get("soc_info") or {}, d.get("soc_bms")
-            # SOC-ul Amper doar după un plin adevărat (coada încărcării); până atunci, cel din BMS
-            mine = info.get("soc") if info.get("anchored") or bms is None else None
-            if mine is None:
-                soc = d["reading"].get("soc") if bms is None else bms
-            elif info.get("mismatch") and bms is not None:
-                soc = min(mine, bms)
-            else:
-                soc = mine
-            if soc is None:
-                continue
+            info, soc = d.get("soc_info") or {}, d["reading"].get("soc")
             if info.get("cap") and info.get("cap_kind") in ("measured", "relative"):
                 d["capacity_ah"] = info["cap"]
-            d["reading"] = dict(d["reading"], soc=soc)
-            if d.get("capacity_ah"):
-                d["reading"]["remaining_ah"] = round(float(d["capacity_ah"]) * soc / 100, 1)
-            used.append("amper" if mine is not None and soc == mine else "bms" if mine is None else "min")
+            if soc is not None and d.get("capacity_ah"):
+                d["reading"] = dict(d["reading"], remaining_ah=round(float(d["capacity_ah"]) * soc / 100, 1))
         b = self._bank(devs)
         if b:
-            b["basis"] = "amper" if used and all(u == "amper" for u in used) else \
-                "bms" if used and all(u == "bms" for u in used) else "mixed"
+            b["basis"] = self.soc_source
         return b
 
     def connected_days(self) -> float:

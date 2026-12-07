@@ -231,7 +231,8 @@ def test_quiet_hours_are_checked(tmp_path):
 
 
 # ---------------- punctul de pornire ----------------
-def test_forecast_starts_from_the_amper_soc():
+def test_forecast_follows_the_chosen_soc():
+    # cerut 2026-12-07: prognoza se face cu SOC-ul ales („Calculat de Amper” / „Citit din BMS”)
     from amper.config import DEFAULTS, _merge
     from amper.drivers.simulator import SimWorld
     from amper.engine import Engine
@@ -243,11 +244,11 @@ def test_forecast_starts_from_the_amper_soc():
     st = eng.devices["s2"]
     st.mark_ok(st.driver.read())
     st.reading.soc = 38.0                                       # BMS-ul: 38 %
-    eng.set_soc_source("bms")                                   # pe ecran: SOC-ul din BMS
     eng.soc.st["s2"] = dict(ah_out=88.0, anchored=True)         # Amper: 12 %
+    eng.set_soc_source("bms")
+    b = eng.forecast_bank()
+    assert b["soc"] == pytest.approx(38, abs=0.5) and b["basis"] == "bms"
+    eng.set_soc_source("amper")
     b = eng.forecast_bank()
     assert b["soc"] == pytest.approx(12, abs=0.5) and b["basis"] == "amper"
-    assert eng.bank()["soc"] == pytest.approx(38, abs=0.5)      # ecranul rămâne cum l-a ales utilizatorul
-    eng.soc.st["s2"].update(ah_out=20.0, mismatch={"why": "test"})   # Amper 80 %, BMS 38 %, nepotrivire: minimul
-    b = eng.forecast_bank()
-    assert b["soc"] == pytest.approx(38, abs=0.5) and b["basis"] == "mixed"
+    assert eng.bank()["soc"] == pytest.approx(12, abs=0.5)      # aceeași valoare ca pe ecran

@@ -97,8 +97,9 @@ def pack_stats(rows: list[dict]) -> dict | None:
                 gaps.append((prev["ts"], r["ts"]))
             ah += prev["current"] * min(dt, 60) / 3600
         prev = r
-    caps = [r["remaining_ah"] / (r["soc"] / 100) for r in rows
-            if r["remaining_ah"] and r["soc"] and r["soc"] >= 10]
+    # capacitatea raportată de BMS = rămas / SOC, ambele din BMS (chiar dacă SOC-ul ales e cel calculat de Amper)
+    caps = [r["remaining_ah"] / (b / 100) for r in rows
+            if r["remaining_ah"] and (b := r.get("soc_bms", r["soc"])) and b >= 10]
     nz = [abs(c) for c in cur if abs(c) >= ZERO_A]
     deltas = [(r["cell_delta"] * 1000, r["ts"]) for r in rows if r["cell_delta"] is not None]
     last = rows[-1]
@@ -131,9 +132,14 @@ def _off(rows, col) -> float:
     return off
 
 
-def night_rows(db, names: dict[str, str], s: int, e: int) -> dict[str, list[dict]]:
+def night_rows(db, names: dict[str, str], s: int, e: int, src: str | None = None) -> dict[str, list[dict]]:
+    """Citirile modulelor; cu `src` („amper” / „bms”), `soc` = SOC-ul ales (soc_est.pick_rows)."""
+    rows = db.samples("pack", s, e)
+    if src:
+        from .soc_est import pick_rows
+        rows = pick_rows(rows, src)
     out: dict[str, list[dict]] = {}
-    for r in db.samples("pack", s, e):
+    for r in rows:
         if r["device"] in names:
             out.setdefault(r["device"], []).append(r)
     return out
@@ -153,13 +159,15 @@ def build(db, names: dict[str, str], now: float | None = None, night: dict | Non
     now = now or time.time()
     night = night or find_night(db, now)
     since = reports_since(db)
+    from .soc_est import source
+    src = source(db)                        # SOC-ul ales: „amper” sau „bms” (cerut 2026-12-07)
     s, e = max(int(night["start"]), since), int(night["end"])
-    packs_rows = night_rows(db, names, s, e)
+    packs_rows = night_rows(db, names, s, e, src)
     st = {d: x for d, rows in packs_rows.items() if (x := pack_stats(rows))}
     prev = {}
-    for r in db.samples("pack", max(s - 86400, since), max(e - 86400, since)):
-        if r["device"] in st:
-            prev.setdefault(r["device"], []).append(r)
+    for d, rows in night_rows(db, names, max(s - 86400, since), max(e - 86400, since), src).items():
+        if d in st:
+            prev[d] = rows
     prev = {d: x for d, rows in prev.items() if (x := pack_stats(rows))}
     inv = db.samples("inverter", s, e)
     order = [d for d in names if d in st]
@@ -228,9 +236,10 @@ def build(db, names: dict[str, str], now: float | None = None, night: dict | Non
 
     pts = rep["points"]
     blind = {d for d in order if st[d]["zero"] >= ZERO_BAD}     # pierd curenții mici: curentul lor mediu nu e real
-    # ---- 1. numără corect? (scăderea SOC-ului față de Ah măsurați / capacitate)
+    # ---- 1. numără corect? (scăderea SOC-ului față de Ah măsurați / capacitate). Doar cu SOC-ul din BMS ales:
+    # SOC-ul calculat de Amper e chiar Ah / capacitate, iar cel al BMS-ului se ignoră (cerut 2026-12-07)
     good, bad = [], []
-    for d in order:
+    for d in (order if src == "bms" else []):
         x = st[d]
         if x["cap"] is None or x["drop"] is None or d in blind:
             continue
@@ -333,7 +342,8 @@ def build(db, names: dict[str, str], now: float | None = None, night: dict | Non
 
     # ---- de urmărit: o încărcare completă în ultimele 7 zile?
     full = db.samples_max_since(max(int(now - 7 * 86400), since))
-    if not any((v.get("soc") or 0) >= 99 or (v.get("cell_max") or 0) >= 3.45 for d, v in full.items() if d in order):
+    pick = lambda v: v.get("soc_amper") if src == "amper" and v.get("soc_amper") is not None else v.get("soc")  # noqa: E731
+    if not any((pick(v) or 0) >= 99 or (v.get("cell_max") or 0) >= 3.45 for d, v in full.items() if d in order):
         rep["watch"] = ("Rămâne de urmărit o încărcare completă (n-a fost niciuna în ultimele 7 zile), unde se vede cum "
                         "se comportă celulele sus și dacă echilibrarea lucrează.")
     return rep

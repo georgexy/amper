@@ -2,6 +2,12 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.1.1-beta.1 — în pregătire
+- SOC-ul ales în Bateriile („Calculat de Amper” sau „Citit din BMS”) se folosește acum peste tot: alerte, prognoză,
+  raportul nopții și raportul pe perioadă. Cu „Calculat de Amper”, semnalele BMS-ului despre SOC (ex. „SOC mic” de la
+  Daly) nu mai dau alerte; cu „Citit din BMS”, nici nepotrivirea dintre BMS și Amper. Un MOSFET oprit de BMS se anunță
+  în continuare, oricare ar fi SOC-ul ales.
+
 ## 1.1.0 — 2026-12-06
 Versiune stabilă (aceeași cu 1.1.0-beta.4, testată pe instalația de referință).
 - Versiunile noi vin dintr-un loc nou. Pi-ul trece singur acolo după această actualizare, fără nicio setare de schimbat.
