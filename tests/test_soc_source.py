@@ -118,3 +118,33 @@ def test_period_report_follows_the_chosen_soc():
         assert a["cycles"] == b["cycles"]     # ciclurile = Ah / capacitatea din BMS (rămas / SOC din BMS)
     assert any("numărat corect" in p for p in rep_bms["points"])
     assert not any("numărat" in p for p in rep["points"])
+
+
+def _pack_snap(source, soc, protections=(), t=1000.0):
+    r = dict(soc=soc, current=-3.0, cells=[3.27] * 16, cell_min=3.27, cell_max=3.27, charge_mos=True,
+             discharge_mos=True, protections=list(protections), alarms=[])
+    dev = dict(kind="pack", name="Daly 1", reading=r, stale=False, connected=True, last_ok=t)
+    return dict(started=0, devices={"daly1": dev}, bank={"current": -3.0}, soc_source=source)
+
+
+def test_low_soc_alert_follows_the_chosen_soc():
+    # cerut 2026-12-08: cu „Calculat de Amper”, alerta de SOC mic vine din valoarea Amper (nu de la BMS);
+    # cu „Citit din BMS”, de la BMS (semnalul lui „SOC mic”)
+    cfg = _merge(DEFAULTS, {"database": ":memory:", "devices": []})["alerts"]
+    sent = []
+    notifier = type("N", (), {"send": lambda s, m, **k: sent.append(m)})()
+
+    def run(source, soc, protections=()):
+        sent.clear()
+        mgr = al.AlertManager(cfg, Database(":memory:"), notifier)
+        for t in (1000.0, 1200.0):
+            mgr.process(_pack_snap(source, soc, protections, t), now=t)
+        return {a.cond.rule: a.cond for a in mgr.active.values() if a.fired}
+
+    got = run("amper", 20)
+    assert got["low_soc"].level == "warning" and "SOC scăzut 20%" in got["low_soc"].message and sent
+    assert run("amper", 10)["low_soc"].level == "critical"
+    assert run("amper", 60) == {}
+    # cu „Citit din BMS”: SOC-ul mic al lui Amper nu dă alertă, „SOC mic” de la BMS da
+    assert "low_soc" not in run("bms", 20)
+    assert "bms_protection" in run("bms", 8, ["SOC mic (nivel 2)"])

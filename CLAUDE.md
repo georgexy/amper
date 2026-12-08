@@ -1011,9 +1011,11 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   minimul la nepotrivire (decizie din 02.12, înlocuită de cererea asta).
 - Rapoartele (`night_report.build`, `battery_report.build`, `samples_max_since`): SOC-ul ales; capacitatea din BMS
   (rămas / SOC) tot din `soc_bms`; „numără corect” doar cu sursa „bms”.
-- NESCHIMBATE (întrebate 2026-12-07, fără răspuns): alerta Amper `low_soc` (25/12 %) rămâne filtrată de
-  `only_important` → cu „amper” nu vine nicio alertă automată de SOC mic, doar din „Alertele mele”; `soc_mismatch` cu
-  sursa „amper” rămâne avertisment cu notificare. `db.hourly` (prognoza, orele tăiate) folosește încă `soc` din BMS.
+- 2026-12-08 (cerut: „alerte și pentru valorile citite din Amper”): `AlertManager.process` cu `only_important` ține și
+  `low_soc` când `snapshot.soc_source` e „amper” (pe `reading.soc` = SOC-ul Amper, per modul, `low_soc_warning` 25 /
+  `low_soc_critical` 12 din config, fără UI); cu „bms”, `low_soc` rămâne filtrată (alerta vine din semnalul BMS-ului).
+  Pragurile de la Daly (0x5D: 20/10 %) NU sunt folosite. `soc_mismatch` cu sursa „amper” rămâne avertisment cu
+  notificare (întrebat 2026-12-07, fără răspuns). `db.hourly` (prognoza, orele tăiate) folosește încă `soc` din BMS.
 - Teste: `tests/test_soc_source.py`; `fill(..., source, amper_bias)` în test_night_report.
 
 ## Bateriile → „Setări și rapoarte”; prognoza pornită/oprită, alerte generator separate (1.0.0-beta.28, cerut 2026-11-23)

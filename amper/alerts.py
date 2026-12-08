@@ -323,8 +323,12 @@ class AlertManager:
         fired = {k for k, a in self.active.items() if a.fired}
         conds.update({c.key: c for c in evaluate_user(self.user_rules(), snapshot, fired)})
         if self.cfg.get("only_important", True):
-            conds = {k: c for k, c in conds.items() if c.rule in IMPORTANT}
-            for key in [k for k, a in self.active.items() if a.cond.rule not in IMPORTANT]:
+            # cu SOC-ul „Calculat de Amper” ales, semnalele BMS-ului despre SOC sunt ignorate, iar „SOC mic” vine
+            # din valoarea Amper (praguri low_soc_warning / low_soc_critical); cu „Citit din BMS”, de la BMS
+            # (cerut 2026-12-08)
+            keep = IMPORTANT | ({"low_soc"} if snapshot.get("soc_source", "amper") == "amper" else set())
+            conds = {k: c for k, c in conds.items() if c.rule in keep}
+            for key in [k for k, a in self.active.items() if a.cond.rule not in keep]:
                 act = self.active.pop(key)     # alertele de alt fel rămase deschise: închise în tăcere
                 if act.fired and act.db_id:
                     self.db.close_alert(act.db_id, int(now))

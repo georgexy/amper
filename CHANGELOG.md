@@ -7,6 +7,8 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
   raportul nopții și raportul pe perioadă. Cu „Calculat de Amper”, semnalele BMS-ului despre SOC (ex. „SOC mic” de la
   Daly) nu mai dau alerte; cu „Citit din BMS”, nici nepotrivirea dintre BMS și Amper. Un MOSFET oprit de BMS se anunță
   în continuare, oricare ar fi SOC-ul ales.
+- Cu „Calculat de Amper”, alerta de SOC mic vine din valoarea calculată de Amper, pe fiecare modul: avertisment sub
+  25 %, critică sub 12 %. Cu „Citit din BMS”, alerta vine de la BMS, ca înainte.
 
 ## 1.1.0 — 2026-12-06
 Versiune stabilă (aceeași cu 1.1.0-beta.4, testată pe instalația de referință).
