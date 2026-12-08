@@ -610,6 +610,9 @@
       <div class="grab"></div>
       <header><h2 id="pwask-title">Confirmă cu parola</h2><button class="close" id="pwask-no">Renunță</button></header>
       <p class="note" id="pwask-msg"></p>
+      <!-- câmp de utilizator ascuns: iPhone-ul completează „utilizatorul” parolei salvate în câmpul de text dinaintea
+           parolei; fără el îl punea în câmpul valorii din #edit (deschis dedesubt), ex. „1” (raportat 2026-12-08) -->
+      <input class="pw-user" type="text" id="pwask-user" autocomplete="username" value="amper" tabindex="-1" aria-hidden="true">
       <input class="ed-in" type="password" id="pwask-in" autocomplete="current-password" placeholder="parola aplicației">
       <button class="btn ed-go" id="pwask-ok">Confirmă</button>
     </div>

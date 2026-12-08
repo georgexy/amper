@@ -2,6 +2,10 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
+## 1.1.1-beta.2 — în pregătire
+- Reparat: pe iPhone, după introducerea parolei la o setare (BMS, invertor, SOC), câmpul valorii se completa singur
+  cu „1”. Era completarea automată a parolei salvate, care punea numele de utilizator în câmpul valorii.
+
 ## 1.1.1-beta.1 — 2026-12-08
 - SOC-ul ales în Bateriile („Calculat de Amper” sau „Citit din BMS”) se folosește acum peste tot: alerte, prognoză,
   raportul nopții și raportul pe perioadă. Cu „Calculat de Amper”, semnalele BMS-ului despre SOC (ex. „SOC mic” de la

@@ -558,6 +558,7 @@ nav.tabs .nav-now[data-st="fault"] .nic { fill: none; stroke-width: 3.2; width: 
 #up-ready + .up-notes, #up-ready:not([hidden]) ~ .up-notes { margin-top: 0; }
 #pwask .ed-in { margin: 4px 0 14px; }
 #pwask .note { margin: 0 0 10px; }
+.pw-user { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }
 #set-update .ed-in { margin: 10px 0; }
 
 /* ghidul de configurare */

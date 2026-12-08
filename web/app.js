@@ -1443,7 +1443,7 @@ function openEditor(x, target, write) {
   $("#ed-now").innerHTML = `Acum: <b>${esc(x.text)}</b>`;
   $("#ed-field").innerHTML = x.kind === "enum"
     ? `<select id="ed-val" class="ed-in">${x.options.map(([v, t]) => `<option value="${v}" ${v === (x.preselect ?? x.raw) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`
-    : `<div class="ed-num"><input id="ed-val" class="ed-in" type="number" inputmode="decimal" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.initial ?? x.value ?? ""}">
+    : `<div class="ed-num"><input id="ed-val" class="ed-in" type="number" inputmode="decimal" autocomplete="off" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.initial ?? x.value ?? ""}">
        <span>${esc(x.unit)}</span></div><p class="note">Între ${num(x.min, decimals(x.step))} și ${num(x.max, decimals(x.step))} ${esc(x.unit)}.${x.role ? ` Acest prag e <b>${esc(x.role_text || x.role)}</b>.` : ""}${x.alert ? `<br><b class="bad">${esc(x.alert)}</b>` : ""}</p>`;
   $("#ed-warn").hidden = !(x.risky || x.note);
   $("#ed-warn").innerHTML = (x.risky ? "<b>Atenție: setare cu risc.</b> " : "") + esc(x.note || (x.risky ? "O valoare greșită poate opri alimentarea sau afecta bateria." : ""));
