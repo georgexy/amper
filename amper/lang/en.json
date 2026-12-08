@@ -8,6 +8,7 @@
  "@: temperatură # °C": "@: temperature # °C",
  "@: se încarcă la # °C (prea rece pentru LiFePO#)": "@: charging at # °C (too cold for LiFePO#)",
  "@: SOC scăzut #%": "@: low SOC #%",
+ "@: SOC critic #%": "@: critical SOC #%",
  "@: SOC #% față de #% la celelalte module": "@: SOC #% versus #% on the other modules",
  "@: nu mai comunică de # min": "@: not responding for # min",
  "@: nu se încarcă": "@: not charging",

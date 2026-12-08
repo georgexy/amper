@@ -55,7 +55,7 @@ def mos_note(r: dict) -> str:
 
 # alertele păstrate cu `only_important` (implicit): cele de protecție (cerut 2026-11-01)
 IMPORTANT = {"bms_protection", "charge_mos_off", "discharge_mos_off", "not_charging", "inverter_fault",
-             "mos_forced_off", "comm_lost", "user", "soc_mismatch"}
+             "mos_forced_off", "comm_lost", "user"}
 
 # protecțiile care apar normal la încărcarea completă (BMS-ul oprește încărcarea la plin): Daly, Seplos/PACE, JK
 FULL_PROT = re.compile(r"^(tensiune (celulă|totală) mare|soc mare|celulă: protecție la supratensiune"
@@ -200,7 +200,9 @@ def evaluate(snapshot: dict, cfg: dict, now: float) -> list[Condition]:
                                  f"{n}: se încarcă la {r['temp_min']:.0f} °C (prea rece pentru LiFePO4)", hold=60))
 
         # --- raportate de BMS: protecții/defecte (critice) și alarme (avertismente) ---
-        info = v.get("soc_info") or {}
+        # cu SOC-ul „Citit din BMS” ales, calculul Amper nu dă alerte (cerut 2026-12-07); cu „Calculat de Amper”,
+        # semnalele BMS-ului despre SOC au fost scoase deja din citire (Engine.snapshot)
+        info = (v.get("soc_info") or {}) if snapshot.get("soc_source", "amper") == "amper" else {}
         if r.get("protections") and not normal_at_full(r, a):
             # „SOC mic” cu SOC-ul BMS-ului dovedit greșit: se spune, cu SOC-ul calculat de Amper
             soc_note = ""
@@ -209,11 +211,7 @@ def evaluate(snapshot: dict, cfg: dict, now: float) -> list[Condition]:
             out.append(Condition(f"bmsprot:{d}", "bms_protection", d, "critical",
                                  f"{n}: PROTECȚIE BMS — " + "; ".join(r["protections"][:4]) + mos_note(r) + soc_note,
                                  hold=10))
-        # --- SOC-ul din BMS nu se potrivește cu curentul / tensiunea (soc_est.py) ---
-        if info.get("mismatch") and info.get("soc_bms") is not None:
-            out.append(Condition(f"socbms:{d}", "soc_mismatch", d, "warning",
-                                 f"{n}: SOC-ul din BMS ({info['soc_bms']:.0f} %) nu se potrivește cu cel calculat de "
-                                 f"Amper ({info['soc']:.0f} %): {info['mismatch']}", hold=600))
+        # nepotrivirea SOC BMS / Amper nu mai e alertă (cerut 2026-12-08): se vede doar pe cardul bateriei
         if r.get("alarms"):
             out.append(Condition(f"bms:{d}", "bms_alarm", d, "warning",
                                  f"{n}: avertisment BMS — " + "; ".join(r["alarms"][:4]), hold=30))
@@ -321,8 +319,12 @@ class AlertManager:
         fired = {k for k, a in self.active.items() if a.fired}
         conds.update({c.key: c for c in evaluate_user(self.user_rules(), snapshot, fired)})
         if self.cfg.get("only_important", True):
-            conds = {k: c for k, c in conds.items() if c.rule in IMPORTANT}
-            for key in [k for k, a in self.active.items() if a.cond.rule not in IMPORTANT]:
+            # cu SOC-ul „Calculat de Amper” ales, semnalele BMS-ului despre SOC sunt ignorate, iar „SOC mic” vine
+            # din valoarea Amper (praguri low_soc_warning / low_soc_critical); cu „Citit din BMS”, de la BMS
+            # (cerut 2026-12-08)
+            keep = IMPORTANT | ({"low_soc"} if snapshot.get("soc_source", "amper") == "amper" else set())
+            conds = {k: c for k, c in conds.items() if c.rule in keep}
+            for key in [k for k, a in self.active.items() if a.cond.rule not in keep]:
                 act = self.active.pop(key)     # alertele de alt fel rămase deschise: închise în tăcere
                 if act.fired and act.db_id:
                     self.db.close_alert(act.db_id, int(now))

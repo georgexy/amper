@@ -295,6 +295,7 @@ def test_only_important_alerts_reach_the_phone():
                  discharge_mos=False)
     snap["devices"]["daly1"]["reading"]["temp_max"] = 55
     snap["devices"]["daly1"]["last_ok"] = 0                      # și nu mai comunică
+    snap["soc_source"] = "bms"          # cu „Calculat de Amper”, și SOC-ul mic ar ajunge pe telefon (test_soc_source)
     for t in range(1000, 2000, 10):
         mgr.process(snap, now=t)
     assert {a["rule"] for a in mgr.active_list()} == {"discharge_mos_off", "comm_lost"}

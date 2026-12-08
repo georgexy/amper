@@ -27,6 +27,7 @@ Verificarea BMS-ului (`mismatch`): SOC-ul din BMS se schimbă mult mai mult dec�
 from __future__ import annotations
 
 import json
+import re
 import time
 
 from statistics import median
@@ -242,3 +243,34 @@ def volt_soc(avg: float) -> float:
         if avg <= top:
             return mid
     return VOLT_BANDS[-1][1]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# SOC-ul ales („Calculat de Amper” / „Citit din BMS”) decide tot ce ține de SOC: alertele, prognoza, rapoartele
+# (cerut 2026-12-07: „alertele, prognozele și toate datele care țin de SOC se calculează cu valoarea bifată”).
+# Cu „amper”, semnalele BMS-ului despre SOC (Daly „SOC mic/mare”, Seplos/PACE „capacitate rămasă mică”, JK „capacitate
+# scăzută”) se ignoră;
+# cu „bms”, cele calculate de Amper (nepotrivirea BMS ↔ Amper). MOSFET-ul oprit rămâne alertă oricum: e un fapt.
+SOURCE_META = "soc_source"
+SOC_FLAG = re.compile(r"^(soc |capacitate (rămasă|scăzută)|protecție: capacitate rămasă)", re.I)
+
+
+def source(db) -> str:
+    """SOC-ul ales: „amper” (implicit) sau „bms”."""
+    return "bms" if (db.get_meta(SOURCE_META) or "amper") == "bms" else "amper"
+
+
+def is_soc_flag(text: str) -> bool:
+    """Protecția / alarma BMS-ului e despre SOC (nu despre tensiune, curent, temperatură)?"""
+    return bool(SOC_FLAG.match(str(text).strip()))
+
+
+def pick_rows(rows: list[dict], src: str) -> list[dict]:
+    """Citirile din DB cu `soc` = SOC-ul ales (Amper unde există, altfel BMS: istoricul de dinainte de
+    1.0.0-beta.27) și `soc_bms` = cel din BMS (pentru capacitatea raportată de BMS = rămas / SOC)."""
+    out = []
+    for r in rows:
+        bms = r.get("soc")
+        mine = r.get("soc_amper")
+        out.append(dict(r, soc_bms=bms, soc=mine if src == "amper" and mine is not None else bms))
+    return out

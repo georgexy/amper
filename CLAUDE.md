@@ -998,6 +998,26 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   pornește de la 59 % („module”). Limită: „aceeași bancă” = tensiunea pachetului ± 0,05 V, iar la Daly (0,1 V) asta
   ține doar ~35 % din timp → la pornire vecinii pot lipsi și modulul pleacă din BMS-ul lui.
 
+## SOC-ul ales decide tot ce ține de SOC (1.1.1-beta.1, publicată 2026-12-08, cerut 2026-12-07)
+- Cerut după alertele „SOC mic (nivel 2)” ale lui Daly 1 (BMS 0–16 % la 3,27 V, nu revine la 100 % la plin: bulk
+  55,0 V nu atinge pragul lui de 3,55 V): „alertele, prognozele și toate datele care țin de SOC se calculează cu
+  valoarea bifată” (Bateriile → `#soc-src`, meta `soc_source`).
+- `soc_est`: `source(db)`, `is_soc_flag` (`SOC_FLAG`: „SOC …”, „capacitate rămasă/scăzută”, „Protecție: capacitate
+  rămasă…”), `pick_rows(rows, src)` (`soc` = `soc_amper` unde există, `soc_bms` = cel din BMS).
+- „amper”: `Engine.snapshot` scoate semnalele BMS despre SOC din `protections`/`alarms` → `reading.bms_soc_flags`
+  (nici alertă, nici defect pe ecran). „bms”: `alerts.evaluate` ignoră `soc_info` (fără `soc_mismatch`, fără nota
+  „după Amper are…”). MOSFET oprit (`charge/discharge_mos_off`) rămâne alertă oricum.
+- `forecast_bank` = SOC-ul ales (și „~” neancorat), capacitatea învățată; `basis` = sursa. Înainte: Amper doar ancorat,
+  minimul la nepotrivire (decizie din 02.12, înlocuită de cererea asta).
+- Rapoartele (`night_report.build`, `battery_report.build`, `samples_max_since`): SOC-ul ales; capacitatea din BMS
+  (rămas / SOC) tot din `soc_bms`; „numără corect” doar cu sursa „bms”.
+- 2026-12-08 (cerut: „alerte și pentru valorile citite din Amper”): `AlertManager.process` cu `only_important` ține și
+  `low_soc` când `snapshot.soc_source` e „amper” (pe `reading.soc` = SOC-ul Amper, per modul, `low_soc_warning` 25 /
+  `low_soc_critical` 12 din config, fără UI); cu „bms”, `low_soc` rămâne filtrată (alerta vine din semnalul BMS-ului).
+  Pragurile de la Daly (0x5D: 20/10 %) NU sunt folosite. Alerta `soc_mismatch` SCOASĂ (cerut 2026-12-08:
+  „nu o văd utilă”, cu orice sursă); nepotrivirea rămâne doar pe cardul bateriei (`socOther`, `.soc-alt.bad` + title). `db.hourly` (prognoza, orele tăiate) folosește încă `soc` din BMS.
+- Teste: `tests/test_soc_source.py`; `fill(..., source, amper_bias)` în test_night_report.
+
 ## Bateriile → „Setări și rapoarte”; prognoza pornită/oprită, alerte generator separate (1.0.0-beta.28, cerut 2026-11-23)
 - `view-batmore` (rândul `#bm-row` sub module) conține `#fc-row`, `#rep-row`, `#cap-row`, `#ch-row`; „înapoi” din
   prognoză/raport/capacitate/celule duce la `batmore`; rândurile se încarcă la `show("batmore")`.

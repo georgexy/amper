@@ -407,14 +407,15 @@ class Database:
         return [dict(r) for r in rows]
 
     def samples_max_since(self, since: int) -> dict[str, dict]:
-        """SOC-ul și celula maximă atinse de fiecare modul din `since` (a fost o încărcare completă?)."""
+        """SOC-ul (din BMS și calculat de Amper) și celula maximă atinse de fiecare modul din `since` (a fost o
+        încărcare completă?)."""
         out: dict[str, dict] = {}
         with self.lock:
             for table in ("pack_5m", "pack_samples"):
-                for r in self.conn.execute(f"SELECT device, max(soc) soc, max(cell_max) cell_max FROM {table} "
-                                           "WHERE ts >= ? GROUP BY device", (since,)).fetchall():
-                    o = out.setdefault(r["device"], {"soc": None, "cell_max": None})
-                    for k in ("soc", "cell_max"):
+                for r in self.conn.execute(f"SELECT device, max(soc) soc, max(soc_amper) soc_amper, max(cell_max) "
+                                           f"cell_max FROM {table} WHERE ts >= ? GROUP BY device", (since,)).fetchall():
+                    o = out.setdefault(r["device"], {"soc": None, "soc_amper": None, "cell_max": None})
+                    for k in ("soc", "soc_amper", "cell_max"):
                         if r[k] is not None:
                             o[k] = max(o[k] or r[k], r[k])
         return out

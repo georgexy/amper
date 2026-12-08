@@ -52,7 +52,10 @@ def build(db, names: dict[str, str], start: float, end: float, inverters: list[s
 
     # ---------- totaluri din mediile la 5 minute
     agg: dict[str, dict] = {}
-    for r in db.pack_series(s, e):
+    from .soc_est import pick_rows, source
+    src = source(db)                        # SOC-ul ales: „amper” sau „bms” (cerut 2026-12-07)
+    for r in pick_rows(db.pack_series(s, e, "ts, device, current, soc, soc_amper, remaining_ah, cell_delta, temp_max"),
+                       src):
         if r["device"] not in names:
             continue
         a = agg.setdefault(r["device"], dict(chg=0.0, dis=0.0, soc_min=None, soc_max=None, caps=[], temp=None,
@@ -70,8 +73,8 @@ def build(db, names: dict[str, str], start: float, end: float, inverters: list[s
                 a["soc_max"] = (r["soc"], r["ts"])
             if r["soc"] >= 99:
                 a["full_days"].add(time.strftime("%Y-%m-%d", time.localtime(r["ts"])))
-            if r["remaining_ah"] and r["soc"] >= 10:
-                a["caps"].append(r["remaining_ah"] / (r["soc"] / 100))
+        if r["remaining_ah"] and r["soc_bms"] is not None and r["soc_bms"] >= 10:     # capacitatea din BMS
+            a["caps"].append(r["remaining_ah"] / (r["soc_bms"] / 100))
         if r["temp_max"] is not None:
             a["temp"] = max(a["temp"] or r["temp_max"], r["temp_max"])
         if r["cell_delta"] is not None:
@@ -140,16 +143,16 @@ def build(db, names: dict[str, str], start: float, end: float, inverters: list[s
     # ---------- nopțile din perioadă, analizate pe rând
     per_night = []
     for n in nights_in(db, s, e):
-        rows = nr.night_rows(db, names, int(n["start"]), int(n["end"]))
+        rows = nr.night_rows(db, names, int(n["start"]), int(n["end"]), src)
         st = {d: x for d, r in rows.items() if (x := nr.pack_stats(r))}
         if st:
             per_night.append((n, st))
     rep["nights"] = len(per_night)
     pts = rep["points"]
     if per_night:
-        # 1. numără corect?
+        # 1. numără corect? Doar cu SOC-ul din BMS ales (cel calculat de Amper e chiar Ah / capacitate)
         right, wrong = {}, {}
-        for _, st in per_night:
+        for _, st in (per_night if src == "bms" else []):
             for d, x in st.items():
                 ok = nr.counts_right(x)
                 if ok is not None:
