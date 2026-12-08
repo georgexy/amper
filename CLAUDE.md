@@ -998,7 +998,7 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   pornește de la 59 % („module”). Limită: „aceeași bancă” = tensiunea pachetului ± 0,05 V, iar la Daly (0,1 V) asta
   ține doar ~35 % din timp → la pornire vecinii pot lipsi și modulul pleacă din BMS-ul lui.
 
-## SOC-ul ales decide tot ce ține de SOC (1.1.1-beta.1, în pregătire, cerut 2026-12-07)
+## SOC-ul ales decide tot ce ține de SOC (1.1.1-beta.1, publicată 2026-12-08, cerut 2026-12-07)
 - Cerut după alertele „SOC mic (nivel 2)” ale lui Daly 1 (BMS 0–16 % la 3,27 V, nu revine la 100 % la plin: bulk
   55,0 V nu atinge pragul lui de 3,55 V): „alertele, prognozele și toate datele care țin de SOC se calculează cu
   valoarea bifată” (Bateriile → `#soc-src`, meta `soc_source`).

@@ -2,7 +2,7 @@
 
 Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare în aplicație, la Setări → Actualizări.
 
-## 1.1.1-beta.1 — în pregătire
+## 1.1.1-beta.1 — 2026-12-08
 - SOC-ul ales în Bateriile („Calculat de Amper” sau „Citit din BMS”) se folosește acum peste tot: alerte, prognoză,
   raportul nopții și raportul pe perioadă. Cu „Calculat de Amper”, semnalele BMS-ului despre SOC (ex. „SOC mic” de la
   Daly) nu mai dau alerte. Un MOSFET oprit de BMS se anunță în continuare, oricare ar fi SOC-ul ales.
