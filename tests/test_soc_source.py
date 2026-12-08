@@ -77,8 +77,10 @@ def test_with_bms_soc_the_bms_signals_count_and_amper_is_ignored():
     conds = al.evaluate(snap, A, 1000.0)
     assert "soc_mismatch" not in {c.rule for c in conds}
     assert "după Amper" not in next(c for c in conds if c.rule == "bms_protection").message
+    # nepotrivirea nu e alertă nici cu sursa „amper” (cerut 2026-12-08): rămâne doar în soc_info, pe card
     snap["soc_source"] = "amper"
-    assert "soc_mismatch" in {c.rule for c in al.evaluate(snap, A, 1000.0)}
+    assert "soc_mismatch" not in {c.rule for c in al.evaluate(snap, A, 1000.0)}
+    assert snap["devices"]["p1"]["soc_info"]["mismatch"]
 
 
 def test_forecast_uses_the_chosen_soc():

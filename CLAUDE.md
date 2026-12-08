@@ -1014,8 +1014,8 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
 - 2026-12-08 (cerut: „alerte și pentru valorile citite din Amper”): `AlertManager.process` cu `only_important` ține și
   `low_soc` când `snapshot.soc_source` e „amper” (pe `reading.soc` = SOC-ul Amper, per modul, `low_soc_warning` 25 /
   `low_soc_critical` 12 din config, fără UI); cu „bms”, `low_soc` rămâne filtrată (alerta vine din semnalul BMS-ului).
-  Pragurile de la Daly (0x5D: 20/10 %) NU sunt folosite. `soc_mismatch` cu sursa „amper” rămâne avertisment cu
-  notificare (întrebat 2026-12-07, fără răspuns). `db.hourly` (prognoza, orele tăiate) folosește încă `soc` din BMS.
+  Pragurile de la Daly (0x5D: 20/10 %) NU sunt folosite. Alerta `soc_mismatch` SCOASĂ (cerut 2026-12-08:
+  „nu o văd utilă”, cu orice sursă); nepotrivirea rămâne doar pe cardul bateriei (`socOther`, `.soc-alt.bad` + title). `db.hourly` (prognoza, orele tăiate) folosește încă `soc` din BMS.
 - Teste: `tests/test_soc_source.py`; `fill(..., source, amper_bias)` în test_night_report.
 
 ## Bateriile → „Setări și rapoarte”; prognoza pornită/oprită, alerte generator separate (1.0.0-beta.28, cerut 2026-11-23)
