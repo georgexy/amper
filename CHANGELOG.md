@@ -5,6 +5,8 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 ## 1.1.1-beta.2 — în pregătire
 - Reparat: pe iPhone, după introducerea parolei la o setare (BMS, invertor, SOC), câmpul valorii se completa singur
   cu „1”. Era completarea automată a parolei salvate, care punea numele de utilizator în câmpul valorii.
+- Reparat: pe iPhone, după ce scriai o setare, bara de jos (Istoric · bateria · Alerte) putea rămâne în mijlocul
+  ecranului, la înălțimea tastaturii. Acum tastatura se închide înaintea ferestrei de editare.
 - Sănătatea celulelor, mai puține alarme false (pentru orice BMS):
   - o citire izolată nu mai contează: un moment de încărcare/descărcare începe doar după 3 citiri la rând, iar o
     celulă care sare cu peste 50 mV față de citirea dinainte și de după (la curent aproape constant) e ignorată;

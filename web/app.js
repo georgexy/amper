@@ -149,6 +149,22 @@ $("#pw").addEventListener("keydown", (e) => e.key === "Enter" && $("#pwgo").clic
 /* Scrierile importante (BMS, invertor, WiFi, actualizare) cer parola aplicației din nou. O ținem minte doar în
    memoria paginii, 5 minute, ca să nu fie cerută la fiecare setare dintr-o serie. */
 const pwCache = { v: "", until: 0 };
+// iPhone: un dialog închis cu tastatura încă deschisă lăsa bara de jos (position: fixed) la înălțimea tastaturii,
+// în mijlocul ecranului (raportat 2026-12-08). Întâi se închide tastatura, apoi dialogul.
+function closeDlg(d) {
+  const a = document.activeElement;
+  if (a && d.contains(a)) a.blur();
+  d.close();
+}
+// … și, dacă tastatura dispare oricum, pagina se repoziționează (iOS nu o face mereu singur)
+if (window.visualViewport) {
+  let vvh = visualViewport.height;
+  visualViewport.addEventListener("resize", () => {
+    const h = visualViewport.height;
+    if (h > vvh + 80) requestAnimationFrame(() => { window.scrollBy(0, 1); window.scrollBy(0, -1); });
+    vvh = h;
+  });
+}
 function askPassword(msg) {
   const d = $("#pwask");
   $("#pwask-msg").textContent = msg || "Scrie parola aplicației ca să confirmi.";
@@ -157,7 +173,7 @@ function askPassword(msg) {
   d.showModal();
   inp.focus({ preventScroll: true });              // pe loc: pe iPhone, tastatura se deschide doar în aceeași atingere
   return new Promise((res) => {
-    const done = (v) => { d.close(); $("#pwask-ok").onclick = $("#pwask-no").onclick = null; res(v); };
+    const done = (v) => { closeDlg(d); $("#pwask-ok").onclick = $("#pwask-no").onclick = null; res(v); };
     const send = () => {
       if (!inp.value) { $("#pwask-msg").textContent = "Scrie parola aplicației."; inp.focus(); return; }
       done(inp.value);
@@ -1490,14 +1506,14 @@ async function writeInverter(path, body, btn) {
   }
 }
 
-$("#ed-close").onclick = () => $("#edit").close();
+$("#ed-close").onclick = () => closeDlg($("#edit"));
 $("#ed-go").onclick = async () => {
   const x = editor.item, e = editValue();
   if (e.error) return;
   if (!confirm(tf("Scriu în {0}?", t(editor.target)) + `\n\n${x.group ? t(x.group) + ", " : ""}${t(x.label)}: ${t(x.text)} → ${t(e.text)}`)) return;
   try {
     await editor.write(e.value);
-    $("#edit").close();
+    closeDlg($("#edit"));
   } catch (err) {
     $("#ed-err").textContent = err.message;
   }
@@ -3222,7 +3238,7 @@ $("#ua-add").onclick = async () => {
 };
 $("#ua-tpl").onchange = () => uaApplyTemplate(+$("#ua-tpl").value);
 for (const id of ["#ua-metric", "#ua-op", "#ua-value", "#ua-hold", "#ua-level"]) $(id).oninput = $(id).onchange = uaPreview;
-$("#ua-close").onclick = () => $("#ua").close();
+$("#ua-close").onclick = () => closeDlg($("#ua"));
 $("#ua-save").onclick = async () => {
   const body = { metric: $("#ua-metric").value, op: $("#ua-op").value,
     value: parseFloat(String($("#ua-value").value).replace(",", ".")), hold_min: +$("#ua-hold").value || 0,
@@ -3230,7 +3246,7 @@ $("#ua-save").onclick = async () => {
   try {
     const r = await api("/api/user-alerts", jsonPost(body));
     if (!r.ok) throw new Error(r.error || "Nu am putut salva alerta.");
-    $("#ua").close();
+    closeDlg($("#ua"));
     loadUserAlerts();
   } catch (e) {
     if (e.message !== "auth") $("#ua-err").textContent = e.message;
