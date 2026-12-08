@@ -5,6 +5,16 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 ## 1.1.1-beta.2 — în pregătire
 - Reparat: pe iPhone, după introducerea parolei la o setare (BMS, invertor, SOC), câmpul valorii se completa singur
   cu „1”. Era completarea automată a parolei salvate, care punea numele de utilizator în câmpul valorii.
+- Sănătatea celulelor, mai puține alarme false (pentru orice BMS):
+  - o citire izolată nu mai contează: un moment de încărcare/descărcare începe doar după 3 citiri la rând, iar o
+    celulă care sare cu peste 50 mV față de citirea dinainte și de după (la curent aproape constant) e ignorată;
+  - la descărcare, celulele se compară într-un punct fix al curbei (când cea mai slabă trece de 3,05 V), nu la
+    capătul descărcării, unde orice diferență mică pare uriașă;
+  - nou: câți Ah mai dă modulul după ce celula cea mai slabă ajunge la 3,00 V, până ajung și celelalte. Sub 5 % din
+    capacitate e normal, 5–10 % de urmărit, peste 10 % (sau în creștere de la o descărcare la alta) e o problemă;
+  - roșu doar după cel puțin 3 descărcări în zile diferite; o singură descărcare completă nu ajunge;
+  - notificarea săptămânală numește cel mult 3 celule; restul se văd în aplicație;
+  - descărcările salvate înainte de această versiune nu mai intră în calcul (se adună din nou).
 
 ## 1.1.1-beta.1 — 2026-12-08
 - SOC-ul ales în Bateriile („Calculat de Amper” sau „Citit din BMS”) se folosește acum peste tot: alerte, prognoză,

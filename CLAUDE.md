@@ -244,6 +244,27 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   episoadele doar cu echilibrare, rezistența relativă pe fiecare măsurătoare, `confidence` high/medium/low (MAD,
   `SURE_EVENTS` 8) → UI „sigur/probabil/incert” sub scor; `weekly` nu notifică pentru „low”.
   NEVERIFICAT pe date reale: pragurile (3,40/3,10 V, 10 A, scorul) se pot ajusta după primele săptămâni.
+  1.1.1-beta.2 (cerut 2026-12-08, după descărcarea completă din 30.11 pe 3 Seplos: 🔴 „celula 6 … cu 276 mV sub medie
+  (și încă 25)”; general, pentru orice BMS): `Tracker.observe(..., chemistry=)` folosește fiecare citire cu una
+  întârziere (`hold`/`prev`): `despike` = o celulă care sare > `SPIKE_V` 50 mV față de citirea dinainte ȘI de după
+  (același sens, curentul variază < `SPIKE_FLAT_A` 2 A) primește media vecinelor; „la rând” = citirile consecutive ale
+  modulului, oricât de rare. Un episod chg/dis pornește după `RUN` 3 citiri la rând cu condiția ținută (`run`); se
+  salvează doar cu ≥ `MIN_N` 3 citiri. „dis” = abaterile la PUNCTUL FIX (`dis_mark` 3,05 V, prima trecere a celulei
+  minime; media a 2 citiri înainte + ea + 2 după), meta `at`; deficitul în Ah (`_dis_track`, curentul raportat de
+  BMS, trapez, pauze > `AH_GAP` 300 s sărite): Ah ieșiți între celula minimă la `deficit_v` 3,00 V (`weak`) și mediana
+  celulelor la 3,00 V; încărcarea / pauza > 1 h înainte → `lower` (limită de jos, „cel puțin”); `pct` = Ah /
+  `capacity_ah` din citire. Pragurile din `CHEMS` după `chemistry` din config (lipsă / necunoscută → LiFePO4; Amper nu
+  află chimia de la BMS). `analyze`: ignoră episoadele cu n < 3 și „dis” fără `at` (vechile extreme); `dis_penalty`:
+  deficit < `DEFICIT_OK` 5 % normal, 5–10 % 🟠, > 10 % sau `rising` (ultimele 3 zile, +0,5 puncte fiecare, ultima ≥ 5 %)
+  🔴; deficit `lower` → și mV-ul la punctul fix; fără deficit → mV (< `DIS_MV_OK` 60 normal, > `DIS_MV_RED` 150 🔴),
+  iar celulele unui modul a cărui cea mai slabă are deficit măsurat < 5 % sunt normale (`deficit_bound`); deficitul
+  contează doar cu ≥ 3 descărcări ale modulului; 🔴 (și +5 „mereu la capăt”) doar cu ≥ `MIN_EVENTS` zile diferite.
+  `weekly`: cel mult `NOTIFY_CELLS` 3 celule (fiecare tradusă separat), „Celelalte, în aplicație.”. Teste:
+  `tests/test_cell_health.py` (S3 c6 → 🟠, același pe Daly BLE la 5–10 s cu zgomot/celule vechi/salt, citirea izolată
+  din 07.12, deficit 12 % → 🔴, limita de jos, creșterea, o zi = fără roșu, 3 celule în notificare).
+  NEVERIFICAT pe date reale; DE DISCUTAT (spuse utilizatorului): pragul de 60 mV la 3,05 V (celulele lui cu ~4 % dau
+  ~92–101 mV), punctul fix și la „chg” (3,45 V), rezistența măsurată la tăierea protecției (celula slabă la cot →
+  +50–70 % în teste).
 - 2026-10-28 (1.0.0-beta.7): la 0x5F octeții 4..7 se schimbă singuri între citiri (Daly 1: `…00014b32` →
   `…700c7232`); `write_field` compară acum doar octeții câmpului (restul → doar avertisment în jurnal). Scrierea
   bal_start 3,40 V / bal_diff 20 mV s-a aplicat pe 3 Daly (firmware 31_2306, 31_2207, 11_2506).

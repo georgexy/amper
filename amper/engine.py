@@ -374,7 +374,7 @@ class Engine:
                 self._clear_forced(st, r)
                 if isinstance(r, PackReading):
                     try:
-                        self.cells.observe(st.cfg["id"], r)
+                        self.cells.observe(st.cfg["id"], r, chemistry=st.cfg.get("chemistry"))
                     except Exception:
                         log.exception("sănătatea celulelor: %s", st.cfg["id"])
                     try:
