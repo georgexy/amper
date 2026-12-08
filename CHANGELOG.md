@@ -9,7 +9,7 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
 - Cu „Calculat de Amper”, alerta de SOC mic vine din valoarea calculată de Amper, pe fiecare modul: avertisment sub
   25 %, critică sub 12 %. Cu „Citit din BMS”, alerta vine de la BMS, ca înainte.
 - Alerta „SOC-ul din BMS nu se potrivește cu cel calculat de Amper” a fost scoasă; diferența se vede în continuare pe
-  cardul bateriei (procentul celălalt, în roșu).
+  cardul bateriei (procentul celălalt, evidențiat).
 
 ## 1.1.0 — 2026-12-06
 Versiune stabilă (aceeași cu 1.1.0-beta.4, testată pe instalația de referință).
