@@ -132,13 +132,13 @@ def series(rows):
 
 def test_capacity_does_not_start_from_a_false_full():
     """Ca pe 02.12: 20 A cu celula maximă 3,45 V nu mai e „plin”; plinul adevărat vine după coada încărcării."""
-    false_full = series([(20.0, 55.0, 3.45, 6), (-10.0, 52.5, 3.30, 70), (-1.0, 50.9, 3.19, 4)])
+    false_full = series([(20.0, 55.0, 3.45, 6), (-10.0, 52.5, 3.30, 70), (-10.0, 47.0, 2.94, 4)])
     assert capacity.scan_device(false_full, 105, 16, BULK) == []
-    slow = series([(20.0, 55.0, 3.45, 6), (3.0, 54.9, 3.44, 3), (-10.0, 52.5, 3.30, 70), (-1.0, 50.9, 3.19, 4)])
+    slow = series([(20.0, 55.0, 3.45, 6), (3.0, 54.9, 3.44, 3), (-10.0, 52.5, 3.30, 70), (-10.0, 47.0, 2.94, 4)])
     assert capacity.scan_device(slow, 105, 16, BULK) == []                   # coada lentă (3 A) nu e încă plin
-    true_full = series([(20.0, 55.0, 3.45, 6), (0.5, 54.9, 3.44, 3), (-10.0, 52.5, 3.30, 70), (-1.0, 50.9, 3.19, 4)])
+    true_full = series([(20.0, 55.0, 3.45, 6), (0.5, 54.9, 3.44, 3), (-10.0, 52.5, 3.30, 70), (-10.0, 47.0, 2.94, 4)])
     ev = capacity.scan_device(true_full, 105, 16, BULK)
-    assert ev and ev[0]["method"] == "rest" and ev[0]["t_full"] == T0 + 8 * 300
+    assert ev and ev[0]["method"] == "knee" and ev[0]["t_full"] == T0 + 8 * 300
 
 
 def test_old_measurements_are_redone_with_the_new_rule(tmp_path):

@@ -1468,7 +1468,7 @@ def make_app(engine) -> web.Application:
         try:
             if body.get("action") == "start":
                 st = await asyncio.to_thread(capacity.test_start, engine.db, engine.soc, engine.pack_info(),
-                                             float(body.get("threshold") or 3.0))
+                                             float(body.get("threshold") or capacity.KNEE_CELL))
                 engine.notifier.send("🔋 Testul de capacitate a pornit. Lasă bateria să se descarce la consumul "
                                      "obișnuit; îți spun când ajunge la prag.", title="Amper: test de capacitate",
                                      priority="default", url="/?v=capacity")

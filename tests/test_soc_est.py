@@ -76,8 +76,17 @@ def test_data_gap_is_not_counted_and_low_voltage_corrects():
     est.observe("d", rd(t, 90, -20.0, 3.33), CAP, now=t)
     assert est.soc("d", CAP) == 100 and est.info("d", CAP, 90)["gap"]
     t += 20
-    est.observe("d", rd(t, 40, -2.0, 3.15), CAP, now=t)                      # repaus la 3,15 V → ~7,5 %
-    assert est.soc("d", CAP) == pytest.approx(capacity.ocv_soc(3.15), abs=1)
+    est.observe("d", rd(t, 40, -2.0, 3.15), CAP, now=t)                      # 3,15 V: fără ghicit din tensiune
+    assert est.soc("d", CAP) > 90
+    t += 20
+    est.observe("d", rd(t, 40, -40.0, 2.95), CAP, now=t)                     # o sarcină mare de o clipă: nu e gol
+    t += 20
+    est.observe("d", rd(t, 40, -5.0, 3.15), CAP, now=t)
+    assert est.soc("d", CAP) > 90
+    for _ in range(3):                                                         # gol: celula la 2,95 V, citiri la rând
+        t += 20
+        est.observe("d", rd(t, 5, -10.0, 2.95), CAP, now=t)
+    assert est.soc("d", CAP) == 0
 
 
 def test_state_survives_restart(tmp_path):
@@ -134,21 +143,22 @@ def test_capacity_test_runs_to_the_threshold(tmp_path):
         end = fill(est, d, t, soc=100)
     t = end
     with pytest.raises(ValueError, match="Prag"):
-        capacity.test_start(db, est, packs, 2.5, now=t)
-    st = capacity.test_start(db, est, packs, 3.0, now=t)
+        capacity.test_start(db, est, packs, 3.0, now=t)                       # testul merge doar până la gol
+    st = capacity.test_start(db, est, packs, capacity.KNEE_CELL, now=t)
     assert st["state"] == "running"
     with pytest.raises(ValueError, match="deja"):
-        capacity.test_start(db, est, packs, 3.0, now=t)
+        capacity.test_start(db, est, packs, capacity.KNEE_CELL, now=t)
     sent = []
 
     class N:
         def send(self, msg, **k):
             sent.append(msg)
-    # A dă 95 Ah, B 80 Ah până la prag (curenți diferiți, aceeași tensiune: sunt în paralel)
+    # A dă 95 Ah, B 80 Ah până la prag (curenți diferiți, aceeași tensiune: sunt în paralel); A ajunge la gol
+    # (celula 2,95 V), celula lui B e încă la 3,05 V → la B doar „cel puțin”
     for i in range(int(10 * 3600 / 30)):
         t += 30
-        cell = 3.30 if i < 1150 else 2.99
-        reads = {"a": rd(t, 50, -9.5, cell), "b": rd(t, 50, -8.0, cell)}
+        low = i >= 1150
+        reads = {"a": rd(t, 50, -9.5, 2.95 if low else 3.30), "b": rd(t, 50, -8.0, 3.05 if low else 3.30)}
         for d, r in reads.items():
             est.observe(d, r, CAP, now=t)
         st = capacity.test_tick(db, est, packs, reads, N(), now=t)
@@ -156,8 +166,9 @@ def test_capacity_test_runs_to_the_threshold(tmp_path):
             break
     assert st["state"] == "done" and sent and "Testul de capacitate s-a terminat" in sent[0]
     res = st["result"]
-    assert res["a"]["cap"] > res["b"]["cap"] and 85 <= res["a"]["cap"] <= 105
-    assert {e["method"] for e in db.capacity_events()} == {"test"}
+    assert 85 <= res["a"]["cap"] <= 105 and not res["a"]["lower"] and res["a"]["soc_low"] == 0
+    assert res["b"]["lower"] and res["b"]["cap"] < res["a"]["cap"] and "cel puțin" in sent[0]
+    assert [(e["device"], e["method"]) for e in db.capacity_events()] == [("a", "test")]
     assert json.loads(db.get_meta(capacity.TEST_META))["state"] == "done"
 
 
@@ -167,36 +178,23 @@ def test_capacity_test_needs_a_full_bank_and_cancels_on_recharge(tmp_path):
     packs = {"a": dict(name="A", rated=CAP, cells=16)}
     est.observe("a", rd(T0, 60, -2.0, 3.30), CAP, now=T0)
     with pytest.raises(ValueError, match="plină"):
-        capacity.test_start(db, est, packs, 3.0, now=T0)
+        capacity.test_start(db, est, packs, capacity.KNEE_CELL, now=T0)
     t = fill(est, "a", T0 + 10, soc=100)
-    capacity.test_start(db, est, packs, 3.0, now=t + 10)
+    capacity.test_start(db, est, packs, capacity.KNEE_CELL, now=t + 10)
     t = fill(est, "a", T0 + 7200, soc=100)                                     # s-a încărcat din nou
     st = capacity.test_tick(db, est, packs, {"a": rd(t, 100, 1.0, 3.43)}, None, now=t)
     assert st["state"] == "cancelled" and "încărcat complet" in st["reason"]
 
 
-def test_relative_capacity_from_nights(tmp_path, monkeypatch):
-    """În paralel, modulele dau Ah proporțional cu capacitatea: B dă constant 80 % din A → B are ~80 % din A;
-    cu A măsurat (95 Ah), B primește ~76 Ah, iar C (care vede 0 A prea des) nu intră în comparație."""
-    from amper import battery_report, night_report as nr
+def test_learned_capacity_is_only_a_measured_one(tmp_path):
+    """Ca BMS-urile: capacitatea învățată vine doar dintr-un ciclu curat plin → gol; fără el, cea din BMS (fără
+    comparația dintre module, scoasă 2026-12-11)."""
     db = Database(str(tmp_path / "a.db"))
     packs = {"a": dict(name="A", rated=CAP), "b": dict(name="B", rated=CAP)}
-    nights = [dict(start=T0 + i * 86400, end=T0 + i * 86400 + 8 * 3600, ongoing=False) for i in range(5)]
-    monkeypatch.setattr(battery_report, "nights_in", lambda db_, s, e: nights)
-
-    def rows(db_, names, s, e):
-        out = {}
-        for d, amps in (("a", -5.0), ("b", -4.0)):
-            out[d] = [dict(ts=s + k * 60, current=amps, soc=50, remaining_ah=50, cell_delta=0.01, cell_min=3.3,
-                           cell_max=3.31, voltage=53, charge_mos=1, discharge_mos=1) for k in range(480)]
-        return out
-    monkeypatch.setattr(nr, "night_rows", rows)
-    rel = capacity.relative(db, packs, now=T0 + 6 * 86400)
-    assert rel["a"]["rel"] == pytest.approx(1.111, abs=0.01) and rel["b"]["rel"] == pytest.approx(0.889, abs=0.01)
-    db.save_capacity(dict(device="a", t_full=T0, ts=T0 + 100, ah=90.0, soc_low=5.0, cap=95.0, method="test"))
+    db.save_capacity(dict(device="a", t_full=T0, ts=T0 + 100, ah=95.0, soc_low=0.0, cap=95.0, method="test"))
     learned = capacity.learned(db, packs, now=T0 + 6 * 86400)
-    assert learned["a"]["kind"] == "measured" and learned["b"]["kind"] == "relative"
-    assert learned["b"]["cap"] == pytest.approx(95 * 0.8, abs=0.5)
+    assert learned["a"] == dict(cap=95.0, kind="measured") and learned["b"] == dict(cap=None, kind=None)
+    assert not hasattr(capacity, "relative")
 
 
 # ---------------- punctul de plecare fără ancoră (cerut 2026-12-06) ----------------

@@ -9,11 +9,11 @@ Două lucruri separate:
   media celulelor ≥ 3,40 V (`capacity.Tail`). Nu după celula maximă: la bulk-ul de 55,0 V ea trece de 3,44 V cu 20 A
   încă intrând (Seplos 77–92 % în BMS au primit 100 %); nici la 4 A: Seplos termină cu o coadă lentă sub 4 A.
   La plin, `ah_out` = 0.
-- capacitatea (Ah): cea învățată de `capacity.learned` (descărcări adânci, testul de capacitate, comparația dintre
-  module), altfel cea din BMS / config.
+- capacitatea (Ah): cea învățată de `capacity.learned` (ciclu curat plin → gol: descărcare adâncă sau testul de
+  capacitate), altfel cea din BMS / config.
 
-SOC Amper = 100 − ah_out / capacitate × 100. Jos se corectează după tensiune (cot / repaus sub 3,21 V, ca în
-capacity.py). Până la prima încărcare completă (modul nou, Pi repornit fără stare salvată) e marcat
+SOC Amper = 100 − ah_out / capacitate × 100. Jos: gol = 0 % când celula minimă stă la ≤ 2,95 V (`KNEE_CELL`)
+`KNEE_HOLD` citiri la rând, la ≤ 0,5 C — aceeași definiție a golului ca la capacitate (ca BMS-urile). Până la prima încărcare completă (modul nou, Pi repornit fără stare salvată) e marcat
 `anchored = False` și pornește (cerut 2026-12-06, după banca de 3 Daly cu SOC-ul BMS 0 / 38 / 56 % la aceeași
 tensiune): (a) de la SOC-ul Amper al modulelor ancorate din aceeași bancă, dacă banca e aproape în repaus; (b) de la
 SOC-ul BMS-ului, dacă e plauzibil (fără nepotrivire cu tensiunea și la cel mult 15 puncte de mediana SOC-ului BMS al
@@ -32,7 +32,7 @@ import time
 
 from statistics import median
 
-from .capacity import KNEE_CELL, REST_C, REST_MAX, RULE, Tail, full_cfg, ocv_soc
+from .capacity import KNEE_CELL, KNEE_LOAD_C, REST_MAX, RULE, Tail, full_cfg, ocv_soc
 
 TAIL_C = 0.05            # curent mic: sub 5 % din capacitate (verificarea SOC-ului din BMS la plin)
 GAP_S = 120              # peste atât între citiri, curentul nu se mai adună (lipsă de date)
@@ -46,7 +46,8 @@ MISMATCH_KEEP = 6 * 3600
 # punctul de plecare fără ancoră (cerut 2026-12-06)
 START_WAIT = 120         # cât timp după prima citire poate schimba punctul de plecare un modul care apare abia acum
 BANK_DV = 0.05           # V: modulele la cel mult atât una de alta = aceeași bancă, aceleași bare
-NEAR_REST_C = 0.05       # „aproape în repaus” la plecare (ca REST_C)
+NEAR_REST_C = 0.05       # „aproape în repaus” la plecare
+KNEE_HOLD = 3            # gol: citiri la rând cu celula minimă la ≤ KNEE_CELL (o sarcină mare de o clipă nu e gol)
 BAND = 15                # puncte de SOC față de mediana băncii
 # SOC-ul din tensiune, pe benzi largi (media celulelor, aproximativ în repaus): sub 3,21 V curba `capacity.OCV`,
 # deasupra mijlocul benzii (zona plată LiFePO4: tensiunea spune doar „pe acolo”)
@@ -60,7 +61,8 @@ class SocEstimator:
         self.fc = fc or full_cfg()                # pragurile pentru „plin” (capacity.full_cfg, din config)
         self.st: dict[str, dict] = {}
         self.tails: dict[str, Tail] = {}            # sfârșitul încărcării, pe modul (nu se salvează)
-        self.caps: dict[str, dict] = {}          # dev → {cap, kind, rel, nights}
+        self.caps: dict[str, dict] = {}          # dev → {cap, kind}
+        self.knee: dict[str, int] = {}           # citiri la rând la gol, pe modul (nesalvat)
         self.saved_at = 0.0
         self.last: dict[str, dict] = {}          # ultima citire a fiecărui modul (punctul de plecare; nesalvată)
         if db is not None:
@@ -123,13 +125,10 @@ class SocEstimator:
             s.update(ah_out=0.0, anchored=True, full_ts=now, gap=False, start_from=None, start_until=None)
         else:
             s["ah_out"] = min(max(s["ah_out"], 0.0), cap)
-            low = None
-            if cmin is not None and cmin <= KNEE_CELL:
-                low = 2.0
-            elif avg is not None and cur is not None and abs(cur) <= REST_C * cap and avg <= REST_MAX:
-                low = ocv_soc(avg)
-            if low is not None and abs((100 - s["ah_out"] / cap * 100) - low) > 5:
-                s["ah_out"] = cap * (1 - low / 100)       # jos, tensiunea e mai sigură decât numărătoarea
+            at_knee = cmin is not None and cmin <= KNEE_CELL and (cur is None or abs(cur) <= KNEE_LOAD_C * cap)
+            self.knee[dev] = self.knee.get(dev, 0) + 1 if at_knee else 0
+            if self.knee[dev] >= KNEE_HOLD and 100 - s["ah_out"] / cap * 100 > 5:
+                s["ah_out"] = cap                         # gol: tensiunea e mai sigură decât numărătoarea
                 s["start_until"] = None
         self._check(dev, s, cap, soc_bms, avg, cur, now)
         self.last[dev] = dict(ts=now, v=r.voltage, i=cur, avg=avg, cap=cap, bms=soc_bms,
@@ -211,10 +210,9 @@ class SocEstimator:
         cap, kind = self.cap(dev, rated)
         if not s or not cap:
             return None
-        c = self.caps.get(dev) or {}
         mine = self.soc(dev, rated)
         return dict(soc=mine, soc_bms=soc_bms, ah_out=round(s["ah_out"], 1), cap=round(cap, 1), cap_kind=kind,
-                    rel=c.get("rel"), anchored=bool(s.get("anchored")), full_ts=s.get("full_ts"),
+                    anchored=bool(s.get("anchored")), full_ts=s.get("full_ts"),
                     gap=bool(s.get("gap")), mismatch=(s.get("mismatch") or {}).get("why"),
                     differs=soc_bms is not None and mine is not None and abs(soc_bms - mine) > SHOW_DIFF,
                     start_from=None if s.get("anchored") else s.get("start_from"))
@@ -232,6 +230,7 @@ class SocEstimator:
         self.st.pop(dev, None)
         self.tails.pop(dev, None)
         self.last.pop(dev, None)
+        self.knee.pop(dev, None)
 
 
 def volt_soc(avg: float) -> float:

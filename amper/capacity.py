@@ -11,13 +11,13 @@ descărcare de la plin până aproape de gol, cu curentul adunat pe drum (Ah):
    de la ultimul moment „plin” dinaintea descărcării.
 2. Adunăm Ah scoși minus Ah băgați (încărcările parțiale de pe drum se scad), pe mediile la 5 minute + citirile brute.
    O pauză în date mai mare de `MAX_GAP` strică socoteala → măsurătoarea se abandonează.
-3. Aproape gol (ancora de jos), cu SOC-ul rămas estimat DIN TENSIUNE, nu din BMS:
-   - „cot”: celula minimă ≤ `KNEE_CELL` (2,95 V) sub sarcină moderată → ~2 % rămas;
-   - „repaus”: curent mic (≤ 5 % din capacitate) și media celulelor ≤ `REST_MAX` (3,21 V) → SOC din curba de
-     repaus LiFePO4 (`OCV`; sub ~15 % curba e destul de abruptă ca să conteze).
-   Peste 3,21 V curba e aproape plată (3,26–3,33 V pentru 20–90 %), deci de acolo nu se poate spune nimic.
-4. Capacitatea = Ah scoși / (1 − SOC rămas). Se păstrează doar descărcările de cel puțin `MIN_DEPTH` din capacitatea
-   din BMS și rezultatele plauzibile (40–130 % din ea). Dintr-o descărcare se păstrează punctul cel mai de jos.
+3. Gol (ancora de jos) = prima dată când celula minimă a modulului stă la ≤ `KNEE_CELL` (2,95 V) cel puțin
+   `KNEE_HOLD_S` (60 s), la sarcină obișnuită (≤ 0,5 C). Capacitatea = Ah scoși până acolo („capacitatea la încărcare
+   completă” a BMS-urilor Seplos / PACE / JBD / Pylontech, care o învață exact așa: un ciclu curat de la plin până la
+   tensiunea de gol). Fără curba de repaus: într-un sistem off-grid nu există repaus, iar peste ~3,2 V tensiunea
+   LiFePO4 nu spune cât a rămas (cerut 2026-12-11: „calibrare cât mai corectă, ca BMS-urile”).
+4. Se păstrează doar descărcările de cel puțin `MIN_DEPTH` din capacitatea din BMS și rezultatele plauzibile (40–130 %
+   din ea). Până la prima măsurătoare, Amper folosește capacitatea din BMS / config.
 
 Un modul al cărui BMS nu vede curenții mici (prea multe citiri cu 0 A în timp ce banca lucrează) dă Ah greșiți:
 descărcarea lui se respinge.
@@ -40,18 +40,20 @@ FULL_TAU_S = 60           # curentul se netezește (medie exponențială) ca o c
 FULL_HOLD_S = 600         # cât trebuie să țină coada, fără întrerupere (s)
 FULL_V_MARGIN = 0.4       # tensiunea modulului ≥ tensiunea de încărcare (bulk) a invertorului − atât (V)
 FULL_AVG = 3.40           # fără bulk cunoscut: media celulelor ≥ atât (V)
-RULE = "tail1-2026-12"    # regula după care sunt făcute măsurătorile salvate (alta → se refac din istoric)
+RULE = "knee1-2026-12"    # regula după care sunt făcute măsurătorile salvate (alta → se refac din istoric)
 RULE_META = "capacity_rule"
-KNEE_CELL = 2.95
-REST_MAX = 3.21
-REST_C = 0.05             # „repaus” = curent sub 5 % din capacitate (5 A la 105 Ah)
+KNEE_CELL = 2.95          # „gol”: celula minimă la atât (V)
+KNEE_HOLD_S = 60          # … ținută cel puțin atât (o sarcină mare de o clipă nu înseamnă gol)
+KNEE_LOAD_C = 0.5         # … la un curent de cel mult 0,5 C (la curent foarte mare tensiunea scade mai devreme)
+REST_MAX = 3.21           # doar pentru punctul de plecare al SOC-ului fără ancoră (soc_est.volt_soc)
 MAX_GAP = 15 * 60
 MIN_DEPTH = 0.5
 ZERO_A = 0.05
 ZERO_BAD = 0.2
 META = "capacity_scan"    # până unde s-au analizat datele
 OVERLAP = 3 * 86400       # o descărcare începută înainte de ultima analiză se reia de la capăt
-# curba de repaus LiFePO4 (V pe celulă → SOC %), doar partea de jos, unde e destul de abruptă
+# curba de repaus LiFePO4 (V pe celulă → SOC %), doar partea de jos; folosită numai la punctul de plecare al SOC-ului
+# unui modul neancorat (soc_est.volt_soc), NU la capacitate
 OCV = [(2.80, 0.5), (3.00, 2.0), (3.10, 5.0), (3.15, 7.5), (3.20, 11.0), (3.21, 12.5)]
 PLAUSIBLE = (0.4, 1.3)
 
@@ -113,7 +115,7 @@ def scan_device(rows: list[dict], rated: float, cells: int, bulk: float | None =
     """Măsurătorile dintr-un șir de citiri ale unui modul (în ordinea timpului, cu `dt`)."""
     fc = fc or full_cfg()
     out: list[dict] = []
-    ep = None                 # descărcarea în curs: {t_full, ah, best, zero, n}
+    ep = None                 # descărcarea în curs: {t_full, ah, best, zero, n, knee_s}
     prev_ts = None
     tail = Tail(fc)
 
@@ -131,7 +133,7 @@ def scan_device(rows: list[dict], rated: float, cells: int, bulk: float | None =
         avg = volt / cells if volt and cells else None
         if tail.step(dt, cur, volt, avg, rated, bulk):
             close()
-            ep = dict(t_full=r["ts"], ah=0.0, best=None, zero=0, n=0)
+            ep = dict(t_full=r["ts"], ah=0.0, best=None, zero=0, n=0, knee_s=0.0)
             continue
         if ep is None:
             continue
@@ -139,22 +141,22 @@ def scan_device(rows: list[dict], rated: float, cells: int, bulk: float | None =
             close()
             ep = None
             continue
-        ep["ah"] -= cur * min(r["dt"], MAX_GAP) / 3600       # + = scos din modul
+        if ep["best"] is not None:            # golul a fost deja atins: restul descărcării nu mai contează
+            continue
+        step = min(r["dt"], MAX_GAP)
+        ep["ah"] -= cur * step / 3600                         # + = scos din modul
         ep["n"] += 1
         ep["zero"] += abs(cur) < ZERO_A
-        soc_low, method = None, None
-        if cmin is not None and cmin <= KNEE_CELL and abs(cur) <= 0.5 * rated:
-            soc_low, method = 2.0, "knee"
-        elif volt and cells and abs(cur) <= REST_C * rated and volt / cells <= REST_MAX:
-            soc_low, method = ocv_soc(volt / cells), "rest"
-        if soc_low is None or ep["ah"] < MIN_DEPTH * rated:
+        if cmin is not None and cmin <= KNEE_CELL and abs(cur) <= KNEE_LOAD_C * rated:
+            ep["knee_s"] += step
+        else:
+            ep["knee_s"] = 0.0
+        if ep["knee_s"] < KNEE_HOLD_S or ep["ah"] < MIN_DEPTH * rated:
             continue
-        cap = ep["ah"] / (1 - soc_low / 100)
-        if not PLAUSIBLE[0] * rated <= cap <= PLAUSIBLE[1] * rated:
-            continue
-        if ep["best"] is None or soc_low <= ep["best"]["soc_low"]:
-            ep["best"] = dict(t_full=ep["t_full"], ts=r["ts"], ah=round(ep["ah"], 1), soc_low=round(soc_low, 1),
-                              cap=round(cap, 1), method=method)
+        cap = ep["ah"]
+        if PLAUSIBLE[0] * rated <= cap <= PLAUSIBLE[1] * rated:
+            ep["best"] = dict(t_full=ep["t_full"], ts=r["ts"], ah=round(cap, 1), soc_low=0.0, cap=round(cap, 1),
+                              method="knee")
     close()
     return out
 
@@ -234,8 +236,8 @@ def analyze(db, packs: dict[str, dict], now: float | None = None) -> dict:
             m["months"] = [dict(month=k, cap=round(statistics.median(v), 1), n=len(v)) for k, v in sorted(months.items())]
             m["spread"] = round(max(recent) - min(recent), 1) if len(recent) > 1 else None
         mods.append(m)
-    return dict(modules=mods, since=since or None, rules=dict(full_tail_a=FULL_TAIL_A, rest_max=REST_MAX,
-                                                               knee=KNEE_CELL, min_depth=int(MIN_DEPTH * 100)))
+    return dict(modules=mods, since=since or None, rules=dict(full_tail_a=FULL_TAIL_A, knee=KNEE_CELL,
+                                                               min_depth=int(MIN_DEPTH * 100)))
 
 
 def full_times(rows: list[dict], rated: float | None, cells: int, bulk: float | None = None,
@@ -275,64 +277,22 @@ def progress(db, packs: dict[str, dict], now: float | None = None, fc: dict | No
     return out
 
 
-# ---------------- comparația dintre module (în fiecare noapte) ----------------
-REL_NIGHTS_DAYS = 14         # citirile brute (raw_retention_days)
-REL_MIN_AH = 3.0             # o noapte cu mai puțin de atât descărcat pe modul nu spune nimic
-REL_MIN_NIGHTS = 3
-
-
-def relative(db, packs: dict[str, dict], now: float | None = None) -> dict[str, dict]:
-    """Modulele sunt în paralel, deci au aceeași tensiune și coboară cam la fel în SOC: Ah-ii dați de fiecare într-o
-    noapte sunt proporționali cu capacitatea lui reală. Ca să se poată compara și module de mărimi diferite (Daly
-    105 Ah cu Seplos 280 Ah), Ah-ii se împart la capacitatea din BMS: `rel` = (Ah / capacitatea din BMS) al modulului
-    față de media modulelor (mediana nopților); 1,0 = exact cât ar trebui, 0,8 = 20 % mai puțin decât ceilalți.
-    Nopțile în care un modul n-a văzut curenții mici (prea multe citiri cu 0 A) nu intră."""
-    from . import battery_report, night_report as nr
-    now = now or time.time()
-    start = max(now - REL_NIGHTS_DAYS * 86400, reports_since(db))
-    packs = {d: p for d, p in packs.items() if p.get("rated")}
-    ratios: dict[str, list] = {d: [] for d in packs}
-    for n in battery_report.nights_in(db, start, now):
-        rows = nr.night_rows(db, {d: p.get("name", d) for d, p in packs.items()}, int(n["start"]), int(n["end"]))
-        stats = {d: nr.pack_stats(rows.get(d, [])) for d in packs}
-        good = {d: -x["ah"] / packs[d]["rated"] for d, x in stats.items()
-                if x and x["zero"] < nr.ZERO_BAD and -x["ah"] >= REL_MIN_AH}
-        if len(good) < 2 or len(good) < len(packs):
-            continue
-        mean = sum(good.values()) / len(good)
-        for d, ah in good.items():
-            ratios[d].append(ah / mean)
-    return {d: dict(rel=round(statistics.median(v), 3) if len(v) >= REL_MIN_NIGHTS else None, nights=len(v))
-            for d, v in ratios.items()}
-
-
 def learned(db, packs: dict[str, dict], now: float | None = None) -> dict[str, dict]:
-    """Capacitatea folosită de SOC-ul calculat de Amper, pe modul: {cap, kind, rel, nights}.
-    measured = descărcare adâncă / test (mediana ultimelor 3); relative = un alt modul măsurat × raportul dintre ele;
-    altfel nimic (rămâne cea din BMS / config)."""
+    """Capacitatea folosită de SOC-ul calculat de Amper, pe modul: {cap, kind}. measured = ciclu curat de la plin
+    până la gol (descărcare adâncă sau testul de capacitate; mediana ultimelor 3); altfel nimic (rămâne cea din
+    BMS / config). Comparația dintre module (Ah-ii dați într-o noapte) a fost scoasă pe 2026-12-11: în zona plată
+    măsura și rezistența legăturilor, nu doar capacitatea."""
     a = {m["id"]: m for m in analyze(db, packs, now)["modules"]}
-    rel = relative(db, packs, now)
-    out = {}
-    refs = [(d, m) for d, m in a.items() if m.get("cap") and (rel.get(d) or {}).get("rel")]
-    ref = max(refs, key=lambda x: x[1]["count"]) if refs else None
-    for d in packs:
-        r = rel.get(d) or {}
-        o = dict(rel=r.get("rel"), nights=r.get("nights", 0), cap=None, kind=None)
-        if a.get(d, {}).get("cap"):
-            o.update(cap=a[d]["cap"], kind="measured")
-        elif ref and r.get("rel") and packs[d].get("rated") and packs[ref[0]].get("rated"):
-            # capacitatea reală ∝ capacitatea din BMS × rel; scara o dă modulul măsurat
-            o.update(cap=round(ref[1]["cap"] * (packs[d]["rated"] * r["rel"]) /
-                               (packs[ref[0]]["rated"] * rel[ref[0]]["rel"]), 1), kind="relative")
-        out[d] = o
-    return out
+    return {d: dict(cap=a[d]["cap"], kind="measured") if a.get(d, {}).get("cap") else dict(cap=None, kind=None)
+            for d in packs}
 
 
 # ---------------- testul de capacitate (ghidat, o noapte) ----------------
 TEST_META = "capacity_test"
 TEST_FULL_WITHIN = 3 * 3600          # toate modulele încărcate complet în ultimele 3 ore
 TEST_MAX_S = 36 * 3600
-TEST_THRESHOLDS = (3.10, 3.05, 3.00, 2.95)
+TEST_THRESHOLDS = (KNEE_CELL,)       # testul merge până la gol, ca orice măsurătoare (cerut 2026-12-11)
+TEST_TOL = 0.05                      # un modul a cărui celulă minimă e la ≤ gol + atât e și el la capăt
 TEST_HOLD = 3                        # citiri la rând sub prag (nu un vârf de consum)
 
 
@@ -394,23 +354,25 @@ def test_tick(db, est, packs: dict[str, dict], readings: dict[str, object], noti
         if st["low_count"] != before:                 # scriem pe card doar când se schimbă ceva
             db.set_meta(TEST_META, json.dumps(st))
         return st
-    # gata: Ah scoși de la plin, pe fiecare modul; SOC-ul rămas după tensiunea celulelor (sub sarcină)
+    # gata: Ah scoși de la plin, pe fiecare modul. Capacitatea = Ah scoși doar la modulele ajunse la gol; la celelalte
+    # (în paralel, celula lor minimă e încă mai sus) Ah-ii sunt doar o limită de jos („cel puțin”) și nu se salvează.
     res = {}
     for d, p in packs.items():
         s, r = est.st.get(d) or {}, readings.get(d)
         if not s or r is None or not getattr(r, "cells", None) or not p.get("rated"):
             continue
-        low = min(ocv_soc(min(r.cells)), 8.0)
-        cap = s["ah_out"] / (1 - low / 100)
-        res[d] = dict(ah=round(s["ah_out"], 1), soc_low=round(low, 1), cap=round(cap, 1),
-                      pct=round(cap / p["rated"] * 100))
-        if PLAUSIBLE[0] * p["rated"] <= cap <= PLAUSIBLE[1] * p["rated"]:
+        cap = s["ah_out"]
+        empty = min(r.cells) <= st["threshold"] + TEST_TOL
+        res[d] = dict(ah=round(cap, 1), soc_low=0.0, cap=round(cap, 1), pct=round(cap / p["rated"] * 100),
+                      lower=not empty)
+        if empty and PLAUSIBLE[0] * p["rated"] <= cap <= PLAUSIBLE[1] * p["rated"]:
             db.save_capacity(dict(device=d, t_full=int(st["full_ts"][d]), ts=int(now), ah=res[d]["ah"],
                                   soc_low=res[d]["soc_low"], cap=res[d]["cap"], method="test"))
     st.update(state="done", ended=now, result=res)
     db.set_meta(TEST_META, json.dumps(st))
     if notifier is not None:
-        parts = "; ".join(f"{packs[d].get('name', d)} {v['cap']:.0f} Ah ({v['pct']} %)" for d, v in res.items())
+        parts = "; ".join(f"{packs[d].get('name', d)} {'cel puțin ' if v['lower'] else ''}{v['cap']:.0f} Ah "
+                          f"({v['pct']} %)" for d, v in res.items())
         thr = f"{st['threshold']:.2f}".replace(".", ",")
         notifier.send(f"🔋 Testul de capacitate s-a terminat (celulele au ajuns la {thr} V): {parts}. "
                       "Pornește acum încărcarea (generatorul).",

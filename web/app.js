@@ -1227,7 +1227,6 @@ $("#fc-on").onchange = (e) => {
 };
 
 /* Capacitatea reală (capacity.py): Ah măsurați de la plin până aproape de gol, pe fiecare modul */
-const CAP_METHOD = { rest: "în repaus", knee: "la capătul descărcării" };
 async function loadCapacityRow() {
   try {
     const r = await api("/api/capacity");
@@ -1238,15 +1237,6 @@ async function loadCapacityRow() {
 }
 $("#cap-row").onclick = () => show("capacity");
 $("#cap-back").onclick = () => show("batmore");
-// comparația cu celelalte module (în paralel: Ah-ii dați într-o noapte sunt proporționali cu capacitatea)
-function capRel(m) {
-  const l = m.learned || {};
-  const parts = [];
-  if (l.rel != null) parts.push(tf("Comparat cu celelalte module (raportat la capacitatea din BMS): dă {0} % față de media lor, din {1} nopți.", Math.round(l.rel * 100), l.nights));
-  else parts.push(tf("Comparația cu celelalte module: are nevoie de cel puțin 3 nopți cu date bune (acum {0}).", l.nights || 0));
-  if (l.cap && l.kind === "relative") parts.push(tf("Capacitate estimată din comparație: {0} Ah.", num(l.cap, 0)));
-  return `<p class="cap-p cap-rel">${parts.map(esc).join(" ")}</p>`;
-}
 // testul de capacitate ghidat: pornit de utilizator cu bateria plină, oprit de Amper la pragul ales
 function capTest(r) {
   const s = r.test, hm = (ts) => new Date(ts * 1000).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -1260,11 +1250,11 @@ function capTest(r) {
     const ready = r.modules.every((m) => m.full_ago != null && m.full_ago <= r.test_full_within);
     const last = !s ? "" : s.state === "done"
       ? `<p><b>${esc(tf("Ultimul test ({0}):", hm(s.ended)))}</b> ${Object.entries(s.result || {}).map(([id, x]) =>
-        esc(tf("{0}: {1} Ah ({2} %)", r.modules.find((m) => m.id === id)?.name || id, num(x.cap, 0), x.pct))).join(" · ")}</p>`
+        esc(tf(x.lower ? "{0}: cel puțin {1} Ah ({2} %)" : "{0}: {1} Ah ({2} %)", r.modules.find((m) => m.id === id)?.name || id, num(x.cap, 0), x.pct))).join(" · ")}</p>`
       : `<p>${esc(tf("Ultimul test s-a oprit: {0}.", t(s.reason || "")))}</p>`;
     body = `${last}<p>${esc(t("O noapte, o dată: pornești testul cu bateria plină și lași casa să consume ca de obicei. Când cea mai descărcată celulă ajunge la prag, Amper oprește testul, notează capacitatea fiecărui modul și îți spune să pornești încărcarea. Amper nu oprește nimic în invertor sau în BMS-uri."))}</p>
-      <label class="row-check"><span><b>${esc(t("Pragul de jos"))}</b><small>${esc(t("Tensiunea celulei la care se oprește testul"))}</small></span>
-        <select id="ct-thr">${r.test_thresholds.map((v) => `<option value="${v}" ${v === 3 ? "selected" : ""}>${v2(v)} V</option>`).join("")}</select></label>
+      ${r.test_thresholds.length > 1 ? `<label class="row-check"><span><b>${esc(t("Pragul de jos"))}</b><small>${esc(t("Tensiunea celulei la care se oprește testul"))}</small></span>
+        <select id="ct-thr">${r.test_thresholds.map((v) => `<option value="${v}">${v2(v)} V</option>`).join("")}</select></label>` : ""}
       <button class="btn" id="ct-start" ${ready ? "" : "disabled"}>Pornește testul</button>
       ${ready ? "" : `<p class="note">${esc(t("Se poate porni doar cu bateria plină: toate modulele încărcate complet în ultimele 3 ore."))}</p>`}`;
   }
@@ -1281,8 +1271,8 @@ async function capTestPost(body) {
 }
 $("#cap-body").addEventListener("click", (e) => {
   if (e.target.id === "ct-start") {
-    if (!confirm(t("Pornești testul de capacitate? Bateria se va descărca până la pragul ales; ține generatorul pregătit."))) return;
-    capTestPost({ action: "start", threshold: +$("#ct-thr").value });
+    if (!confirm(t("Pornești testul de capacitate? Bateria se va descărca până la gol; ține generatorul pregătit."))) return;
+    capTestPost({ action: "start", threshold: +($("#ct-thr")?.value ?? capLast?.test_thresholds?.[0]) });
   }
   if (e.target.id === "ct-stop") capTestPost({ action: "stop" });
 });
@@ -1307,19 +1297,19 @@ function renderCapacity(r) {
         : tf("Ultima încărcare completă: {0}; cel mai jos de atunci: {1} V pe celulă ({2}).", date(p.last_full),
           p.low ? v3(p.low.cell) : "–", p.low ? date(p.low.ts) : "–");
       return `<div class="rk-grp"><div class="rk-h">${esc(m.name)}</div><div class="cap-wait"><b>${esc(t("Încă nicio măsurătoare"))}</b>
-        <p>${esc(tf("Se măsoară singur când modulul coboară de la plin până sub {0} V pe celulă (cam 12 % rămas), fără pauze în date.", v3(r.rules.rest_max)))}</p>
-        <p>${esc(where)}</p>${m.rated ? `<p>${esc(tf("În BMS: {0} Ah.", num(m.rated, 0)))}</p>` : ""}${capRel(m)}</div></div>`;
+        <p>${esc(tf("Se măsoară singur când modulul coboară de la plin până la gol (o celulă la {0} V), fără pauze în date.", v3(r.rules.knee)))}</p>
+        <p>${esc(where)}</p>${m.rated ? `<p>${esc(tf("În BMS: {0} Ah.", num(m.rated, 0)))}</p>` : ""}</div></div>`;
     }
     const cls = m.pct == null ? "" : m.pct >= 90 ? "ok" : m.pct >= 75 ? "wa" : "al";
     const mx = Math.max(...m.months.map((x) => x.cap), m.rated || 0);
     return `<div class="rk-grp"><div class="rk-h">${esc(m.name)}</div>
       <div class="cap-big"><b class="num">${num(m.cap, 0)} Ah</b>${m.rated ? `<span class="chip ${cls}">${esc(tf("{0} % din {1} Ah (BMS)", m.pct, num(m.rated, 0)))}</span>` : ""}</div>
-      <p class="cap-p">${esc(tf("Ultima măsurătoare: {0}, de la plin până la {1} % rămas ({2}): {3} Ah scoși.", date(m.last.ts), num(m.last.soc_low, 0), t(CAP_METHOD[m.last.method] || m.last.method), num(m.last.ah, 0)))}
+      <p class="cap-p">${esc(tf("Ultima măsurătoare: {0}, de la plin până la gol: {1} Ah scoși.", date(m.last.ts), num(m.last.ah, 0)))}
         ${m.count > 1 ? esc(tf("Valoarea de sus = mediana ultimelor {0} din {1} măsurători.", Math.min(3, m.count), m.count)) : ""}</p>
       ${m.months.length > 1 ? `<div class="cap-months">${m.months.map((x) => `<div><span>${esc(new Date(x.month + "-15").toLocaleDateString(LOC, { month: "short", year: "2-digit" }))}</span>
-        <i style="width:${Math.max(4, (x.cap / mx) * 100).toFixed(0)}%"></i><b>${num(x.cap, 0)}</b></div>`).join("")}</div>` : ""}${capRel(m)}</div>`;
-  }).join("") + capTest(r) + `<p class="note">${esc(tf("Cum se măsoară: de la plin (cel puțin 10 minute cu curent de încărcare sub {0} A și tensiunea aproape de cea de încărcare) se adună curentul scos, până când modulul ajunge aproape de gol, recunoscut după tensiune (sub {1} V pe celulă în repaus sau sub {2} V sub sarcină). Descărcările mai mici de {3} % nu contează: între 20 și 90 % tensiunea LiFePO4 e aproape aceeași, deci de acolo nu se poate spune cât a mai rămas.",
-    num(r.rules.full_tail_a ?? 1, 0), v3(r.rules.rest_max), v3(r.rules.knee), r.rules.min_depth))}</p>` +
+        <i style="width:${Math.max(4, (x.cap / mx) * 100).toFixed(0)}%"></i><b>${num(x.cap, 0)}</b></div>`).join("")}</div>` : ""}</div>`;
+  }).join("") + capTest(r) + `<p class="note">${esc(tf("Cum se măsoară: de la plin (cel puțin 10 minute cu curent de încărcare sub {0} A și tensiunea aproape de cea de încărcare) se adună curentul scos, până la gol (o celulă la {1} V cel puțin un minut). Capacitatea = Ah scoși. Descărcările mai mici de {2} % nu contează. Până la prima măsurătoare se folosește capacitatea din BMS.",
+    num(r.rules.full_tail_a ?? 1, 0), v3(r.rules.knee), r.rules.min_depth))}</p>` +
     (r.at ? `<p class="note">${esc(tf("Calculat de Pi la {0}; se reface singur în fiecare oră.", new Date(r.at * 1000).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })))}</p>` : "");
 }
 

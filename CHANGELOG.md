@@ -17,6 +17,13 @@ Fiecare versiune are o secțiune `## <versiune> — <dată>`; textul ei apare î
   - roșu doar după cel puțin 3 descărcări în zile diferite; o singură descărcare completă nu ajunge;
   - notificarea săptămânală numește cel mult 3 celule; restul se văd în aplicație;
   - descărcările salvate înainte de această versiune nu mai intră în calcul (se adună din nou).
+- Capacitatea reală a modulelor se măsoară acum ca la BMS-urile care o învață (Seplos, PACE, JBD, Pylontech):
+  dintr-o descărcare de la plin până la gol (o celulă la 2,95 V cel puțin un minut). Capacitatea = Ah scoși.
+  - nu se mai ghicește cât a rămas din tensiunea de „repaus” (într-un sistem off-grid nu există repaus) și nu se mai
+    estimează capacitatea comparând modulele între ele (măsura și rezistența legăturilor);
+  - până la prima măsurătoare se folosește capacitatea din BMS; măsurătorile vechi se refac din istoric cu regula nouă;
+  - SOC-ul calculat de Amper ajunge la 0 % la același gol (3 citiri la rând, nu o sarcină mare de o clipă);
+  - testul de capacitate merge până la gol; la modulele care nu au ajuns încă acolo arată „cel puțin … Ah”.
 
 ## 1.1.1-beta.1 — 2026-12-08
 - SOC-ul ales în Bateriile („Calculat de Amper” sau „Citit din BMS”) se folosește acum peste tot: alerte, prognoză,

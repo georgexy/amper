@@ -1039,6 +1039,19 @@ repornire le închidea și le retrimitea pe telefon — utilizatorul a primit ac
   „nu o văd utilă”, cu orice sursă); nepotrivirea rămâne doar pe cardul bateriei (`socOther`, `.soc-alt.bad` + title). `db.hourly` (prognoza, orele tăiate) folosește încă `soc` din BMS.
 - Teste: `tests/test_soc_source.py`; `fill(..., source, amper_bias)` în test_night_report.
 
+## Capacitatea ca la BMS-uri (1.1.1-beta.2, cerut 2026-12-11: „calibrare cât mai corectă, fără să încurcăm”)
+- Metoda BMS-urilor care învață „capacitatea la încărcare completă” (Seplos/PACE/JBD/Pylontech): ciclu curat de la plin
+  (`Tail`) până la gol = celula minimă ≤ `KNEE_CELL` 2,95 V ținută `KNEE_HOLD_S` 60 s la ≤ `KNEE_LOAD_C` 0,5 C (pe medii
+  5 min = un rând). Capacitatea = Ah scoși (soc_low 0, method „knee”), prima atingere a golului; `RULE` „knee1-2026-12”
+  → măsurătorile vechi șterse și refăcute din istoric. SCOASE: ancora „repaus” (OCV ≤ 3,21 V; utilizatorul: off-grid,
+  nu există repaus nici noaptea — exporturile 30.11–07.12: noaptea 1–2 A/modul, media celulelor niciodată < 3,22 V) și
+  `capacity.relative` (nopțile, în zona plată măsura și rezistența legăturilor). `learned` = doar „measured”, altfel
+  capacitatea din BMS / config. `ocv_soc`/`REST_MAX` rămân doar pentru punctul de plecare neancorat (`volt_soc`).
+- `soc_est`: gol = 0 % după `KNEE_HOLD` 3 citiri la rând cu celula ≤ 2,95 V la ≤ 0,5 C (`self.knee`, nesalvat).
+- Testul: `TEST_THRESHOLDS` = (2,95,) (UI fără select); la final capacitatea = `ah_out` doar la modulele cu celula
+  minimă ≤ prag + `TEST_TOL` 0,05 V, celelalte `lower: True` („cel puțin”, nesalvate).
+- Discutat, NEFĂCUT: corecția I×R, calibrarea senzorilor de curent din bilanțul plin → plin, media ponderată.
+
 ## Bateriile → „Setări și rapoarte”; prognoza pornită/oprită, alerte generator separate (1.0.0-beta.28, cerut 2026-11-23)
 - `view-batmore` (rândul `#bm-row` sub module) conține `#fc-row`, `#rep-row`, `#cap-row`, `#ch-row`; „înapoi” din
   prognoză/raport/capacitate/celule duce la `batmore`; rândurile se încarcă la `show("batmore")`.

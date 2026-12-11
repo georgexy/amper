@@ -867,6 +867,7 @@
  "🔋 Testul de capacitate s-a terminat (celulele au ajuns la # V): {...}. Pornește acum încărcarea (generatorul).": "🔋 The capacity test is finished (the cells reached # V): {...}. Start charging now (the generator).",
  "🔋 Testul de capacitate a pornit. Lasă bateria să se descarce la consumul obișnuit; îți spun când ajunge la prag.": "🔋 The capacity test has started. Let the battery discharge at the usual load; I'll tell you when it reaches the threshold.",
  "Amper: test de capacitate": "Amper: capacity test",
+ "@ cel puțin # Ah (# %)": "@ at least # Ah (# %)",
  "Testul pornește doar cu bateria plină: {} n-au fost încărcate complet în ultimele # ore.": "The test only starts with a full battery: {} were not fully charged in the last # hours.",
  "Un test e deja în curs.": "A test is already running.",
  "Prag necunoscut.": "Unknown threshold.",

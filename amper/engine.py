@@ -295,7 +295,7 @@ class Engine:
                     r["bms_soc_flags"] = flags
             if info and self.soc_source == "amper" and info["soc"] is not None:
                 r["soc"] = info["soc"]
-                cap = info["cap"] if info["cap_kind"] in ("measured", "relative") else d.get("capacity_ah")
+                cap = info["cap"] if info["cap_kind"] == "measured" else d.get("capacity_ah")
                 if cap:
                     d["capacity_ah"] = cap
                     r["remaining_ah"] = round(float(cap) * info["soc"] / 100, 1)
@@ -496,7 +496,7 @@ class Engine:
             if d["kind"] != "pack" or not d.get("reading"):
                 continue
             info, soc = d.get("soc_info") or {}, d["reading"].get("soc")
-            if info.get("cap") and info.get("cap_kind") in ("measured", "relative"):
+            if info.get("cap") and info.get("cap_kind") == "measured":
                 d["capacity_ah"] = info["cap"]
             if soc is not None and d.get("capacity_ah"):
                 d["reading"] = dict(d["reading"], remaining_ah=round(float(d["capacity_ah"]) * soc / 100, 1))
